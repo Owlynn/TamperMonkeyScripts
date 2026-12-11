@@ -24,6 +24,17 @@
   const clean = function (s) {
     return String(s == null ? '' : s).replace(/[\/\\:*?"<>|#%]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
   };
+  const cleanPath = function (s) {
+    s = String(s || '').trim();
+    if (/^https?:\/\//i.test(s)) {
+      try {
+        const u = new URL(s);
+        s = u.searchParams.get('id') || decodeURIComponent(u.pathname);
+      } catch (e) {}
+      s = s.replace(/^\/:[a-z]:\/[a-z]\//i, '/');
+    }
+    return s.replace(/\/+$/, '');
+  };
   const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
   function typeCode(raw, mod) {
@@ -399,7 +410,8 @@
     if (busy) { say('Déjà en cours'); return; }
     const plan = getPlan();
     if (!plan) return;
-    const root = rootEl.value.trim().replace(/\/+$/, '');
+    const root = cleanPath(rootEl.value);
+    rootEl.value = root;
     if (!root) { say('Dossier racine vide'); return; }
     store.set('gesx_sp_root', root);
     busy = true;

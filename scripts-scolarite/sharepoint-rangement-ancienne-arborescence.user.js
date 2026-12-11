@@ -24,6 +24,17 @@
   const clean = function (s) {
     return String(s == null ? '' : s).replace(/[\/\\:*?"<>|#%]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
   };
+  const cleanPath = function (s) {
+    s = String(s || '').trim();
+    if (/^https?:\/\//i.test(s)) {
+      try {
+        const u = new URL(s);
+        s = u.searchParams.get('id') || decodeURIComponent(u.pathname);
+      } catch (e) {}
+      s = s.replace(/^\/:[a-z]:\/[a-z]\//i, '/');
+    }
+    return s.replace(/\/+$/, '');
+  };
   const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
   function typeCode(raw, mod) {
@@ -645,8 +656,10 @@
     if (busy) { say('Déjà en cours'); return; }
     if (!state.rows) { say('Choisis d\'abord l\'Excel'); return; }
     const plan = buildPlan(state.rows);
-    const nr = newEl.value.trim().replace(/\/+$/, '');
-    const orr = oldEl.value.trim().replace(/\/+$/, '');
+    const nr = cleanPath(newEl.value);
+    const orr = cleanPath(oldEl.value);
+    newEl.value = nr;
+    oldEl.value = orr;
     store.set('gesx_sp_root', nr);
     store.set('gesx_sp_old', orr);
     busy = true;
