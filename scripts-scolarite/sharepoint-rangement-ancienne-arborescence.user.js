@@ -208,11 +208,13 @@
     return ctx.dg;
   }
 
-  async function spReq(method, url, ctx) {
+  async function spReq(method, url, ctx, body) {
     for (let a = 0; a < 5; a++) {
       const h = { 'Accept': 'application/json;odata=nometadata' };
       if (method !== 'GET') h['X-RequestDigest'] = await digest(ctx);
-      const r = await fetch(url, { method: method, credentials: 'same-origin', headers: h });
+      const opt = { method: method, credentials: 'same-origin', headers: h };
+      if (body) { h['Content-Type'] = 'application/json;odata=verbose'; h['Accept'] = 'application/json;odata=verbose'; opt.body = body; }
+      const r = await fetch(url, opt);
       if (r.status === 429 || r.status === 503) { await sleep(2000 * (a + 1)); continue; }
       if (r.status === 403 && method !== 'GET') { ctx.dg = null; continue; }
       return r;
@@ -576,20 +578,50 @@
     });
   }
 
+  async function errText(r) {
+    try {
+      const t = await r.text();
+      try {
+        const j = JSON.parse(t);
+        const m = (j.error && j.error.message) || (j['odata.error'] && j['odata.error'].message) || '';
+        return String(m && m.value ? m.value : (m || t)).slice(0, 220);
+      } catch (e) { return t.slice(0, 220); }
+    } catch (e) { return ''; }
+  }
+
   async function moveFile(src, dest, ctx) {
+    const codes = [];
     const r = await spReq('POST', WEB + "/_api/web/GetFileByServerRelativeUrl('" + odataStr(src) + "')/moveto(newurl='" + odataStr(dest) + "',flags=0)", ctx);
     if (r.ok) return;
-    if (r.status === 404 || r.status === 400) {
-      const r2 = await spReq('POST', WEB + "/_api/web/GetFileByServerRelativeUrl('" + odataStr(src) + "')/MoveToUsingPath(newurl='" + odataStr(dest) + "',moveoperations=0)", ctx);
-      if (r2.ok) return;
-      throw new Error('déplacement ' + r.status + '/' + r2.status);
-    }
-    throw new Error('déplacement ' + r.status + ' (nom déjà pris ?)');
+    codes.push(r.status);
+    const why = await errText(r);
+    if (r.status !== 404 && r.status !== 400) throw new Error('déplacement ' + r.status + ' (nom déjà pris ?) ' + why);
+    const r2 = await spReq('POST', WEB + "/_api/web/GetFileByServerRelativeUrl('" + odataStr(src) + "')/MoveToUsingPath(newurl='" + odataStr(dest) + "',moveoperations=0)", ctx);
+    if (r2.ok) return;
+    codes.push(r2.status);
+    // Variante avec chemins dans le corps de la requête (URL courte, chemins absolus)
+    const o = location.origin;
+    const body = JSON.stringify({
+      srcPath: { __metadata: { type: 'SP.ResourcePath' }, DecodedUrl: o + src },
+      destPath: { __metadata: { type: 'SP.ResourcePath' }, DecodedUrl: o + dest },
+      options: { __metadata: { type: 'SP.MoveCopyOptions' }, KeepBoth: false, ResetAuthorAndCreatedOnCopy: false, ShouldBypassSharedLocks: false }
+    });
+    const r3 = await spReq('POST', WEB + '/_api/SP.MoveCopyUtil.MoveFileByPath(overwrite=@a1)?@a1=false', ctx, body);
+    if (r3.ok) return;
+    codes.push(r3.status);
+    const why3 = await errText(r3);
+    let srcInfo = '';
+    try {
+      const c = await spReq('GET', WEB + "/_api/web/GetFileByServerRelativeUrl('" + odataStr(src) + "')?$select=Name", ctx);
+      srcInfo = c.ok ? 'source présente' : 'source INTROUVABLE (' + c.status + ')';
+    } catch (e) {}
+    throw new Error('déplacement ' + codes.join('/') + ' | ' + srcInfo + ' | ' + (why3 || why) + ' | URL ' + (WEB + src + dest).length + ' car.');
   }
 
   async function executeMoves(rows, io) {
     const ctx = { cache: {}, dg: null, dgT: 0, created: 0, present: 0 };
     const st = { moved: 0, skipped: 0, errors: 0 };
+    let consec = 0;
     for (let i = 0; i < rows.length; i++) {
       if (io.stopped()) break;
       const r = rows[i];
@@ -602,11 +634,12 @@
           await ensure(r.dir.slice(0, cut), r.dir.slice(cut + 1), ctx);
         }
         await moveFile(r.old, r.dir + '/' + r.name, ctx);
-        st.moved++;
+        st.moved++; consec = 0;
         io.log('Déplacé : ' + r.old.split('/').pop() + ' => ' + r.name);
       } catch (err) {
-        st.errors++;
+        st.errors++; consec++;
         io.log(r.old.split('/').pop() + ' : ' + err.message, true);
+        if (consec >= 3 && st.moved === 0) { io.log('Arrêt automatique : 3 erreurs de suite sans aucun déplacement réussi. Copie le log et envoie-le moi.', true); break; }
       }
     }
     return st;
