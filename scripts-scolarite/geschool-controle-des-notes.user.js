@@ -61,8 +61,8 @@
   // ---------- Fenetre ----------
   const SID = 'notes';
   const ss = {
-    get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
-    set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) {} },
+    get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
   };
   let logLines = [];
   try { logLines = JSON.parse(ss.get('gesx_log_' + SID) || '[]'); } catch (e) {}
@@ -85,8 +85,9 @@
     + '<div data-r="status" style="padding:6px 10px;background:#2b2742;font-weight:bold;white-space:pre-wrap;user-select:text;max-height:90px;overflow:auto">Prêt</div>'
     + '<div data-r="log" style="height:180px;overflow:auto;padding:6px 10px;white-space:pre-wrap;user-select:text"></div>'
     + '<div style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;background:#2b2742">'
-    + '<button data-a="run" style="' + B + 'background:#6b4fbb">Lancer</button>'
+    + '<button data-a="run" style="' + B + 'background:#6b4fbb">Lancer / reprendre</button>'
     + '<button data-a="stop" style="' + B + 'background:#444">Stop</button>'
+    + '<button data-a="reset" style="' + B + 'background:#444">Recommencer</button>'
     + '<button data-a="csv" style="' + B + 'background:#444">Télécharger CSV</button>'
     + '<button data-a="copy" style="' + B + 'background:#444">Copier le log</button>'
     + '<button data-a="clear" style="' + B + 'background:#444">Vider</button></div></div>';
@@ -118,7 +119,12 @@
   let busy = false, stopFlag = false;
   const HEAD = ['École', 'Promotion', 'Classe', 'Matière', 'Nb étudiants', 'Nb colonnes CC', 'Détail notes saisies',
     'CC sans note', 'Statut'];
-  let data = [];
+  const SKEY = 'gesx_state_' + SID;
+  let state = null;
+  const loadState = () => { try { return JSON.parse(ss.get(SKEY) || 'null'); } catch (e) { return null; } };
+  const saveState = () => { if (state) ss.set(SKEY, JSON.stringify(state)); };
+  const dataAll = () => state ? Object.keys(state.res).reduce((a, k) => a.concat(state.res[k]), []) : [];
+  const nbDone = st => Object.keys(st.done).filter(k => k.indexOf('C|') === 0).length;
 
   const topCombo = cap => {
     const c = [...document.querySelectorAll('div')].find(d => !d.children.length && d.textContent.trim() === cap && visible(d));
@@ -249,6 +255,7 @@
   }
 
   async function collectClasse(ecole, promo, cls, sem, annee) {
+    const out = [];
     await setFilters(ecole, promo, sem, annee);
     await selectIn(topCombo('Classe / Groupe'), cls, 'Classe / Groupe');
 
@@ -264,9 +271,9 @@
     await expandGroups(panel);
     const n = matRows(panel).length;
     if (!n) {
-      data.push([ecole, promo, cls, '', 0, '', '', '', 'Aucune matière']);
+      out.push([ecole, promo, cls, '', 0, '', '', '', 'Aucune matière']);
       log(cls + ' : aucune matière');
-      return { mat: 0, pb: 0 };
+      return { mat: 0, pb: 0, out: out, complete: true };
     }
     const names = matRows(panel).map(matName);
     let pb = 0;
@@ -293,20 +300,21 @@
         if (s !== 'OK') { pb++; log('  ' + cls + ' / ' + names[k] + ' : ' + s); }
         const detail = r.cc.map(c => c.label + ' ' + c.f + '/' + r.n).concat(['Exam ' + r.ex + '/' + r.n]).join(' | ');
         const vides = r.cc.length ? r.cc.filter(c => c.f === 0).map(c => c.label).join(' | ') : 'aucune colonne CC';
-        data.push([ecole, promo, cls, names[k], r.n, r.cc.length, detail, vides, s]);
+        out.push([ecole, promo, cls, names[k], r.n, r.cc.length, detail, vides, s]);
       } catch (err) {
         pb++;
-        data.push([ecole, promo, cls, names[k], '', '', '', '', 'ERREUR : ' + err.message]);
+        out.push([ecole, promo, cls, names[k], '', '', '', '', 'ERREUR : ' + err.message]);
         log(cls + ' / ' + names[k] + ' : ' + err.message, true);
         console.log('Geschool notes, erreur', ecole, promo, cls, names[k], err);
       }
     }
     log(ecole + ' / ' + promo + ' / ' + cls + ' : ' + names.length + ' matières, ' + pb + ' à signaler');
-    return { mat: names.length, pb: pb };
+    return { mat: names.length, pb: pb, out: out, complete: !stopFlag };
   }
 
   const esc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
   function downloadCsv(annee, sem) {
+    const data = dataAll();
     if (!data.length) { say('Rien à télécharger pour le moment.'); return; }
     const csv = '﻿' + [HEAD].concat(data).map(r => r.map(esc).join(';')).join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -319,7 +327,7 @@
     log('CSV téléchargé (' + data.length + ' lignes)');
   }
 
-  async function run() {
+  async function run(auto) {
     if (busy) return;
     const annee = inAn.value.trim();
     if (!/^\d{4}-\d{4}$/.test(annee)) { say('Année invalide (ex. 2026-2027).'); return; }
@@ -327,11 +335,24 @@
     const fp = flat(inPromo.value), fc = flat(inClasse.value);
     const todo = ECOLES.filter((e, i) => checks()[i].checked);
     if (!todo.length) { say('Aucune école cochée.'); return; }
-    busy = true; stopFlag = false; data = [];
+    const params = { annee: annee, sem: sem, fp: inPromo.value.trim(), fc: inClasse.value.trim(), ecoles: todo.map(e => e[0]) };
+    const old = loadState();
+    if (old && JSON.stringify(old.params) === JSON.stringify(params)) {
+      state = old;
+      log('Reprise : ' + nbDone(state) + ' classe(s) déjà faite(s)');
+    } else {
+      if (old) log('Paramètres différents de la sauvegarde : nouveau départ');
+      state = { params: params, done: {}, res: {}, running: true, tries: 0 };
+    }
+    state.running = true;
+    if (!auto) state.tries = 0;
+    saveState();
+    busy = true; stopFlag = false;
     log('Début : ' + annee + ', semestre ' + sem + ', ' + todo.length + ' école(s)');
     const res = [];
     for (const e of todo) {
       if (stopFlag) { res.push(e[0] + ' : non traitée (arrêt)'); continue; }
+      if (state.done['S|' + e[0]]) { res.push(e[0] + ' : déjà traitée (sauvegarde)'); continue; }
       let nbCl = 0, nbMat = 0, nbPb = 0, nbErr = 0;
       try {
         say(e[0] + ' : lecture des promotions...');
@@ -344,6 +365,8 @@
         log(e[0] + ' : ' + promos.length + ' promotion(s)');
         for (const promo of promos) {
           if (stopFlag) break;
+          const pk = 'P|' + e[0] + '|' + promo;
+          if (state.done[pk]) { log(promo + ' : déjà faite (sauvegarde)'); continue; }
           try {
             say(e[0] + ' / ' + promo + ' : lecture des classes...');
             await setFilters(e[0], promo, sem, annee);
@@ -352,28 +375,41 @@
             if (fc) classes = classes.filter(c => flat(c).includes(fc));
             log(promo + ' : ' + classes.length + ' classe(s)');
             if (!classes.length) {
-              data.push([e[0], promo, '', '', '', '', '', '', 'Aucune classe']);
+              state.res['E|' + e[0] + '|' + promo] = [[e[0], promo, '', '', '', '', '', '', 'Aucune classe']];
+              state.done[pk] = 1;
+              saveState();
               continue;
             }
+            let allOk = true;
             for (const cls of classes) {
-              if (stopFlag) break;
+              if (stopFlag) { allOk = false; break; }
+              const ck = 'C|' + e[0] + '|' + promo + '|' + cls;
+              if (state.done[ck]) { continue; }
               try {
-                const s = await collectClasse(e[0], promo, cls, sem, annee);
-                nbCl++; nbMat += s.mat; nbPb += s.pb;
+                const s2 = await collectClasse(e[0], promo, cls, sem, annee);
+                state.res[ck] = s2.out;
+                if (s2.complete) { state.done[ck] = 1; state.tries = 0; } else { allOk = false; }
+                saveState();
+                nbCl++; nbMat += s2.mat; nbPb += s2.pb;
               } catch (err) {
+                allOk = false;
                 nbErr++;
-                data.push([e[0], promo, cls, '', '', '', '', '', 'ERREUR classe : ' + err.message]);
+                state.res[ck] = [[e[0], promo, cls, '', '', '', '', '', 'ERREUR classe : ' + err.message]];
+                saveState();
                 log(promo + ' / ' + cls + ' : ' + err.message, true);
                 console.log('Geschool notes, erreur classe', e[0], promo, cls, err);
               }
             }
+            if (allOk) { state.done[pk] = 1; saveState(); }
           } catch (err) {
             nbErr++;
-            data.push([e[0], promo, '', '', '', '', '', '', 'ERREUR promotion : ' + err.message]);
+            state.res['E|' + e[0] + '|' + promo] = [[e[0], promo, '', '', '', '', '', '', 'ERREUR promotion : ' + err.message]];
+            saveState();
             log(e[0] + ' / ' + promo + ' : ' + err.message, true);
             console.log('Geschool notes, erreur promotion', e[0], promo, err);
           }
         }
+        if (!stopFlag && promos.every(p => state.done['P|' + e[0] + '|' + p])) { state.done['S|' + e[0]] = 1; saveState(); }
         res.push(e[0] + ' : ' + nbCl + ' classes, ' + nbMat + ' matières, ' + nbPb + ' à signaler'
           + (nbErr ? ', ' + nbErr + ' erreurs' : ''));
       } catch (err) {
@@ -384,9 +420,11 @@
       log(res[res.length - 1]);
       say(res.join('\n'));
     }
-    const r = 'Terminé (' + annee + ', semestre ' + sem + ').\n' + res.join('\n');
+    state.running = false;
+    saveState();
+    const r = (stopFlag ? 'Arrêté, progression sauvegardée (Lancer / reprendre pour continuer).' : 'Terminé') + ' (' + annee + ', semestre ' + sem + ').\n' + res.join('\n');
     say(r);
-    log('Terminé');
+    log(stopFlag ? 'Arrêté, progression sauvegardée' : 'Terminé');
     downloadCsv(annee, sem);
     busy = false;
   }
@@ -394,6 +432,12 @@
   ui.addEventListener('click', e => {
     const a = e.target.getAttribute && e.target.getAttribute('data-a');
     if (a === 'run') run();
+    if (a === 'reset') {
+      if (busy) { say('Arrête d\'abord (Stop), puis Recommencer.'); return; }
+      state = null; ss.set(SKEY, '');
+      log('Sauvegarde effacée : le prochain lancement repart du début');
+      say('Sauvegarde effacée.');
+    }
     if (a === 'stop') { stopFlag = true; say('Arrêt demandé, le CSV partiel sera généré...'); log('Arrêt demandé'); }
     if (a === 'csv') downloadCsv(inAn.value.trim(), selSem.value);
     if (a === 'copy') navigator.clipboard.writeText(logLines.join('\n')).then(() => say('Log copié'));
@@ -403,4 +447,23 @@
       b.style.display = b.style.display === 'none' ? '' : 'none';
     }
   });
+  // Reprise automatique apres rechargement de la page ou reconnexion
+  const st0 = loadState();
+  if (st0) {
+    log('Sauvegarde trouvée : ' + nbDone(st0) + ' classe(s) faite(s)' + (st0.running ? ' (traitement interrompu)' : ''));
+    if (st0.running && (st0.tries || 0) < 5) {
+      inAn.value = st0.params.annee; selSem.value = st0.params.sem;
+      inPromo.value = st0.params.fp; inClasse.value = st0.params.fc;
+      checks().forEach((c, i) => { c.checked = st0.params.ecoles.indexOf(ECOLES[i][0]) >= 0; });
+      st0.tries = (st0.tries || 0) + 1;
+      ss.set(SKEY, JSON.stringify(st0));
+      log('Reprise automatique (essai ' + st0.tries + '/5), attente de la barre du haut...');
+      (async () => {
+        const ok = await waitFor(() => topCombo('Année Scolaire'), 300000);
+        if (!ok) { log('Barre du haut introuvable : reconnecte-toi puis clique sur Lancer / reprendre', true); return; }
+        await sleep(3000);
+        run(true);
+      })();
+    }
+  }
 })();
