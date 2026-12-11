@@ -129,6 +129,7 @@
       const diff = known.filter(function (c, i) { return known.indexOf(c) === i; });
       if (diff.length > 1) g.warns.push('types différents (' + diff.join(', ') + '), gardé : ' + code);
       g.code = code;
+      g.iv = iv.join('+');
       g.name = g.per + ' - ' + g.mat + ' - ' + iv.join('+') + ' - ' + code;
       g.flag = /intervenant-manquant|manque-type-partiel|pas-de-prof|pas-de-partiel/.test(g.name);
     });
