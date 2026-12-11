@@ -314,49 +314,83 @@
 
   // BEGIN-RANGER
   const STOP = { de: 1, du: 1, des: 1, la: 1, le: 1, les: 1, et: 1, en: 1, au: 1, aux: 1, pour: 1, sur: 1, un: 1, une: 1, avec: 1, dans: 1, par: 1, ou: 1 };
+  const SCHOOLS = { esgi: 1, ppa: 1, efab: 1, engde: 1, isa: 1, maestris: 1 };
   const RANK = { 'H': 3, 'M': 2, 'L': 1, '-': 0 };
+  const SKIP_EXT = /\.(msg|eml|url|lnk|ini|db|tmp)$/i;
+  const camel = function (s) { return String(s == null ? '' : s).replace(/([a-zà-ÿ])([A-ZÀ-Ý])/g, '$1 $2'); };
   const tok = function (s) {
-    return strip(s).toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length > 1 || /\d/.test(w); });
+    return strip(camel(s)).toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length > 1 || /\d/.test(w); });
   };
   const tokEq = function (a, b) {
     if (a === b) return true;
     const m = Math.min(a.length, b.length);
     return m >= 4 && (a.indexOf(b) === 0 || b.indexOf(a) === 0);
   };
+  const lev = function (a, b) {
+    const d = [];
+    for (let i = 0; i <= a.length; i++) { d[i] = [i]; }
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+      }
+    }
+    return d[a.length][b.length];
+  };
+  const nameEq = function (a, b) {
+    if (a === b) return true;
+    const m = Math.min(a.length, b.length);
+    if (m < 5) return false;
+    return lev(a, b) <= (m >= 7 ? 2 : 1);
+  };
   const cap = function (conf, max) { return RANK[conf] > RANK[max] ? max : conf; };
 
   function prepare(entries) {
     entries.forEach(function (e) {
-      e.mt = tok(e.mat).filter(function (w) { return !STOP[w] && !/^[ts][123]$/.test(w); });
+      e.mt = tok(e.mat).filter(function (w) { return !STOP[w] && !SCHOOLS[w] && !/^[ts][123]$/.test(w); });
       e.ivt = tok(e.iv.replace(/[-+]/g, ' ')).filter(function (w) { return w.length >= 3; });
       e.pk = key(e.promo);
       e.ek = key(e.ecole);
     });
   }
 
-  function detectType(text) {
+  function natureOf(text) {
     const t = ' ' + tok(text).join(' ') + ' ';
-    if (/ rattrapages? /.test(t)) return 'rattrapage';
-    if (/ grilles? /.test(t) && / orale? /.test(t)) return 'grille-oral';
-    if (/ grilles? /.test(t)) return 'grille';
-    if (/ baremes? /.test(t)) return 'bareme';
-    if (/ (corrections?|corriges?|corr) /.test(t)) return 'correction';
-    if (/ rendus? /.test(t)) return 'rendus';
-    if (/ (sujets?|partiels?|examens?|epreuves?|cc|blanc|trames?) /.test(t)) return 'sujet';
-    return null;
+    const ratt = / rattrapages? /.test(t);
+    let nature = null;
+    if (/ grilles? /.test(t)) nature = / orale? /.test(t) ? 'grille-oral' : 'grille';
+    else if (/ baremes? /.test(t)) nature = 'bareme';
+    else if (/ (corrections?|corriges?|corr) /.test(t)) nature = 'correction';
+    else if (/ rendus? /.test(t)) nature = 'rendus';
+    else if (/ (sujets?|partiels?|examens?|epreuves?|cc\d?|blanc|enonces?) /.test(t)) nature = 'sujet';
+    if (!nature && ratt) nature = 'sujet';
+    return nature ? { nature: nature, ratt: ratt } : null;
   }
 
   function matchFile(f, entries) {
+    const row = { valider: 'NON', conf: '-', old: f.path, rel: f.rel, dir: '', name: '', promo: '', per: '', mat: '', type: '', label: '', note: '' };
+    if (SKIP_EXT.test(f.name)) { row.note = 'e-mail ou raccourci ignoré'; return row; }
     const segs = f.rel.split('/');
     const base = segs[segs.length - 1].replace(/\.[^.]+$/, '');
     const folders = segs.slice(0, -1);
     const text = segs.join(' ');
     const sq = key(text);
     const all = tok(text);
-    let type = detectType(base);
-    for (let i = folders.length - 1; !type && i >= 0; i--) type = detectType(folders[i]);
-    const guessed = !type;
-    if (!type) type = 'sujet';
+    let info = natureOf(base);
+    let fromFolder = false;
+    let rattFolder = false;
+    if (info && !info.ratt) {
+      for (let i = folders.length - 1; i >= 0; i--) { const x = natureOf(folders[i]); if (x && x.ratt) { rattFolder = true; break; } }
+    }
+    for (let i = folders.length - 1; !info && i >= 0; i--) {
+      info = natureOf(folders[i]);
+      if (info) fromFolder = true;
+    }
+    const guessed = !info || (!fromFolder && /trame/.test(tok(base).join(' ')) && !natureOf(base));
+    const nat = info ? info.nature : 'sujet';
+    const ratt = info ? info.ratt : false;
+    row.label = ratt ? (nat === 'sujet' ? 'sujet-rattrapage' : nat + '-rattrapage') : nat;
+    let type = nat === 'sujet' && ratt ? 'rattrapage' : nat;
     let cand = entries.filter(function (e) { return sq.indexOf(e.pk) >= 0 || sq.indexOf(e.pk.charAt(0) + e.ek) >= 0; });
     const promoKnown = cand.length > 0;
     if (!cand.length) cand = entries;
@@ -371,25 +405,28 @@
       let inter = 0;
       e.mt.forEach(function (m) { if (all.some(function (c) { return tokEq(m, c); })) inter++; });
       const cov = e.mt.length ? inter / e.mt.length : 0;
-      const bonus = e.ivt.some(function (n) { return all.indexOf(n) >= 0; }) ? 0.15 : 0;
-      return { e: e, inter: inter, cov: cov, score: cov + bonus };
-    }).filter(function (s) { return s.inter > 0; }).sort(function (a, b) { return b.score - a.score || b.inter - a.inter; });
-    const row = { valider: 'NON', conf: '-', old: f.path, rel: f.rel, dir: '', name: '', promo: '', per: '', mat: '', type: type, note: '' };
+      const bonus = e.ivt.some(function (n) { return all.some(function (c) { return nameEq(n, c); }); }) ? 0.4 : 0;
+      return { e: e, inter: inter, cov: cov, bonus: bonus, score: cov + bonus };
+    }).filter(function (s) { return s.inter > 0 || s.bonus > 0; }).sort(function (a, b) { return b.score - a.score || b.inter - a.inter; });
     const best = scored[0];
-    if (!best || best.cov < 0.34) { row.note = 'sans correspondance'; return row; }
+    if (!best) { row.note = 'sans correspondance'; return row; }
     const second = scored[1];
     const margin = best.score - (second ? second.score : 0);
+    const solid = best.cov >= 0.34;
+    const weakOk = promoKnown && (scored.length === 1 || best.bonus > 0) && best.inter > 0;
+    if (!promoKnown && !(best.cov >= 0.8 && best.inter >= 2)) { row.note = 'sans correspondance'; return row; }
+    if (!solid && !weakOk) { row.note = 'sans correspondance'; return row; }
     let conf = 'L';
     if (best.cov >= 0.8 && margin >= 0.15) conf = 'H';
     else if (best.cov >= 0.5 && margin >= 0.1) conf = 'M';
     const notes = [];
     if (!promoKnown) { conf = cap(conf, 'M'); notes.push('promo non détectée'); }
     if (guessed) { conf = cap(conf, 'M'); notes.push('type de document deviné'); }
+    else if (fromFolder) { conf = cap(conf, 'M'); notes.push('type d\'après le dossier'); }
+    if (rattFolder) { conf = cap(conf, 'M'); notes.push('rattrapage cité dans le dossier'); }
     const e = best.e;
-    if (e.subs.indexOf(type) < 0) {
-      if (type === 'grille-oral' && e.subs.indexOf('grille') >= 0) type = 'grille';
-      else { conf = cap(conf, 'L'); notes.push('dossier ' + type + ' absent de la matière'); }
-    }
+    if (type === 'grille-oral' && e.subs.indexOf('grille-oral') < 0 && e.subs.indexOf('grille') >= 0) type = 'grille';
+    if (e.subs.indexOf(type) < 0) { conf = cap(conf, 'M'); notes.push('dossier ' + type + ' à créer'); }
     row.type = type;
     row.conf = conf;
     row.valider = conf === 'H' ? 'OUI' : 'NON';
@@ -401,9 +438,9 @@
     return row;
   }
 
-  function buildName(e, type, ext, dirLen) {
+  function buildName(e, label, ext, dirLen) {
     let mat = e.mat;
-    const mk = function () { return [e.promo, e.per, mat, e.iv, type].join(' - ') + ext; };
+    const mk = function () { return [e.promo, e.per, mat, e.iv, label].join(' - ') + ext; };
     let n = mk();
     const max = Math.min(200, 395 - dirLen - 1);
     while (n.length > max && mat.length > 5) {
@@ -423,12 +460,12 @@
       const m = /\.[A-Za-z0-9]{1,6}$/.exec(r.old);
       const ext = m ? m[0].toLowerCase() : '';
       r.dir = [root, e.ecole, e.per, e.promo, e.name, r.type].join('/');
-      let n = buildName(e, r.type, ext, r.dir.length);
+      let n = buildName(e, r.label, ext, r.dir.length);
       let k = (r.dir + '/' + n).toLowerCase();
       let c = 1;
       while (used[k]) {
         c++;
-        n = buildName(e, r.type, '', r.dir.length) + ' (' + c + ')' + ext;
+        n = buildName(e, r.label, '', r.dir.length) + ' (' + c + ')' + ext;
         k = (r.dir + '/' + n).toLowerCase();
       }
       used[k] = true;
@@ -527,7 +564,7 @@
   }
 
   async function executeMoves(rows, io) {
-    const ctx = { cache: {}, dg: null, dgT: 0 };
+    const ctx = { cache: {}, dg: null, dgT: 0, created: 0, present: 0 };
     const st = { moved: 0, skipped: 0, errors: 0 };
     for (let i = 0; i < rows.length; i++) {
       if (io.stopped()) break;
@@ -536,7 +573,10 @@
       if (!r.old || !r.dir || !r.name) { st.skipped++; io.log('Ligne sans destination, ignorée : ' + (r.old || '').split('/').pop()); continue; }
       try {
         const kids = await children(r.dir, ctx);
-        if (!kids) throw new Error('dossier cible introuvable : ' + r.dir.split('/').slice(-4).join('/'));
+        if (!kids) {
+          const cut = r.dir.lastIndexOf('/');
+          await ensure(r.dir.slice(0, cut), r.dir.slice(cut + 1), ctx);
+        }
         await moveFile(r.old, r.dir + '/' + r.name, ctx);
         st.moved++;
         io.log('Déplacé : ' + r.old.split('/').pop() + ' => ' + r.name);
