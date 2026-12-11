@@ -362,7 +362,10 @@
     else if (/ baremes? /.test(t)) nature = 'bareme';
     else if (/ (corrections?|corriges?|corr) /.test(t)) nature = 'correction';
     else if (/ rendus? /.test(t)) nature = 'rendus';
-    else if (/ (sujets?|partiels?|examens?|epreuves?|cc\d?|blanc|enonces?) /.test(t)) nature = 'sujet';
+    else if (/ (sujets?|questions?|enonces?) /.test(t)) nature = 'sujet';
+    else if (/ reponses? /.test(t)) nature = 'correction';
+    else if (/ (partiels?|examens?|epreuves?|cc\d?|blanc) /.test(t)) nature = 'sujet';
+    else if (/groupes? ?\d+/.test(t)) nature = 'rendus';
     if (!nature && ratt) nature = 'sujet';
     return nature ? { nature: nature, ratt: ratt } : null;
   }
@@ -370,6 +373,7 @@
   function matchFile(f, entries) {
     const row = { valider: 'NON', conf: '-', old: f.path, rel: f.rel, dir: '', name: '', promo: '', per: '', mat: '', type: '', label: '', note: '' };
     if (SKIP_EXT.test(f.name)) { row.note = 'e-mail ou raccourci ignoré'; return row; }
+    if (/ notes /.test(' ' + tok(f.name.replace(/\.[^.]+$/, '')).join(' ') + ' ')) { row.note = 'fichier de notes ignoré'; return row; }
     const segs = f.rel.split('/');
     const base = segs[segs.length - 1].replace(/\.[^.]+$/, '');
     const folders = segs.slice(0, -1);
@@ -386,6 +390,7 @@
       info = natureOf(folders[i]);
       if (info) fromFolder = true;
     }
+    if (/\.pbix$/i.test(f.name)) { info = { nature: 'rendus', ratt: false }; fromFolder = false; }
     const guessed = !info || (!fromFolder && /trame/.test(tok(base).join(' ')) && !natureOf(base));
     const nat = info ? info.nature : 'sujet';
     const ratt = info ? info.ratt : false;
@@ -412,7 +417,7 @@
     if (!best) { row.note = 'sans correspondance'; return row; }
     const second = scored[1];
     const margin = best.score - (second ? second.score : 0);
-    const solid = best.cov >= 0.34;
+    const solid = best.cov >= 0.3;
     const weakOk = promoKnown && (scored.length === 1 || best.bonus > 0) && best.inter > 0;
     if (!promoKnown && !(best.cov >= 0.8 && best.inter >= 2)) { row.note = 'sans correspondance'; return row; }
     if (!solid && !weakOk) { row.note = 'sans correspondance'; return row; }
@@ -453,6 +458,25 @@
   function buildRows(files, entries, root) {
     prepare(entries);
     const rows = files.map(function (f) { return matchFile(f, entries); });
+    const dirOf = function (r) { const i = r.rel.lastIndexOf('/'); return i >= 0 ? r.rel.slice(0, i) : ''; };
+    const byDir = {};
+    rows.forEach(function (r) {
+      if (!r.entry) return;
+      const d = dirOf(r);
+      byDir[d] = byDir[d] || {};
+      byDir[d][r.entry.name] = (byDir[d][r.entry.name] || 0) + 1;
+    });
+    rows.forEach(function (r) {
+      if (!r.entry) return;
+      const m = byDir[dirOf(r)];
+      let tot = 0, top = '', topN = 0;
+      Object.keys(m).forEach(function (k) { tot += m[k]; if (m[k] > topN) { topN = m[k]; top = k; } });
+      if (tot >= 3 && topN / tot >= 0.6 && r.entry.name !== top && r.conf !== 'H') {
+        r.conf = cap(r.conf, 'L');
+        r.valider = 'NON';
+        r.note += (r.note ? ', ' : '') + 'diffère des fichiers du même dossier';
+      }
+    });
     const used = {};
     rows.forEach(function (r) {
       if (!r.entry) return;
