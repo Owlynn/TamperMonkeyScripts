@@ -116,7 +116,7 @@
         byKey[gk] = g;
         groups.push(g);
       }
-      if (g.intervs.indexOf(interv) < 0) g.intervs.push(interv);
+      if (!g.intervs.some(function (x) { return key(x) === key(interv); })) g.intervs.push(interv);
       g.codes.push(code);
       subFolders(code, bts, dcg, evalTxt).forEach(function (s) { if (g.subs.indexOf(s) < 0) g.subs.push(s); });
       warns.forEach(function (w) { if (g.warns.indexOf(w) < 0) g.warns.push(w); });
