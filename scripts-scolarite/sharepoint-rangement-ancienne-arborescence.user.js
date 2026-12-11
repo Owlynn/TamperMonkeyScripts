@@ -628,15 +628,21 @@
       if (!/^(oui|o|ok|x|1)$/i.test(String(r.valider).trim())) { st.skipped++; continue; }
       if (!r.old || !r.dir || !r.name) { st.skipped++; io.log('Ligne sans destination, ignorée : ' + (r.old || '').split('/').pop()); continue; }
       try {
-        const kids = await children(r.dir, ctx);
-        if (!kids) {
-          const cut = r.dir.lastIndexOf('/');
-          await ensure(r.dir.slice(0, cut), r.dir.slice(cut + 1), ctx);
-        }
+        // SharePoint renvoie une liste vide (et non 404) pour un dossier absent :
+        // on vérifie donc l'existence via le listing du parent, sur 2 niveaux.
+        const c2 = r.dir.lastIndexOf('/');
+        const c1 = r.dir.lastIndexOf('/', c2 - 1);
+        await ensure(r.dir.slice(0, c1), r.dir.slice(c1 + 1, c2), ctx);
+        if (await ensure(r.dir.slice(0, c2), r.dir.slice(c2 + 1), ctx)) io.log('+ dossier créé : ' + r.dir.slice(c1 + 1));
         await moveFile(r.old, r.dir + '/' + r.name, ctx);
         st.moved++; consec = 0;
         io.log('Déplacé : ' + r.old.split('/').pop() + ' => ' + r.name);
       } catch (err) {
+        if (String(err.message).indexOf('source INTROUVABLE (404)') >= 0) {
+          st.skipped++;
+          io.log(WARN + 'Source absente (déjà déplacé ?) : ' + r.old.split('/').pop());
+          continue;
+        }
         st.errors++; consec++;
         io.log(r.old.split('/').pop() + ' : ' + err.message, true);
         if (consec >= 3 && st.moved === 0) { io.log('Arrêt automatique : 3 erreurs de suite sans aucun déplacement réussi. Copie le log et envoie-le moi.', true); break; }
