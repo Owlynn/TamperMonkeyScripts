@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GESPlanning - Planifier les partiels
 // @namespace    jay.gesplanning
-// @version      1.1
+// @version      1.2
 // @description  Crée les partiels d'un CSV (export de l'appli Suivi scolarité) sur une plage de dates, avec le bon groupe et des salles choisies selon l'effectif (une rangée sur deux)
 // @match        https://planning.reseau-ges.fr/*
 // @run-at       document-start
@@ -40,7 +40,14 @@
   const XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.setRequestHeader, XSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.open = function (m, url) { this.__gpu = url; this.__gph = {}; seen(url); return XO.apply(this, arguments); };
   XMLHttpRequest.prototype.setRequestHeader = function (k, v) { if (this.__gph) this.__gph[k] = v; return XS.apply(this, arguments); };
-  XMLHttpRequest.prototype.send = function () { if (String(this.__gpu || '').indexOf(API) === 0 && this.__gph) keep(this.__gph); return XSend.apply(this, arguments); };
+  // groupes que GesPlanning charge lui-même (page Étudiants, planning d'un groupe) : gardés en mémoire
+  const PASSIVE = [];
+  XMLHttpRequest.prototype.send = function () {
+    const u = String(this.__gpu || '');
+    if (u.indexOf(API) === 0 && this.__gph) keep(this.__gph);
+    if (u.indexOf(API) === 0 && /\/studentsgroups/.test(u)) this.addEventListener('load', function () { try { if (this.status === 200) { const j = JSON.parse(this.responseText); PASSIVE.push(j); if (PASSIVE.length > 60) PASSIVE.shift(); } } catch (e) {} });
+    return XSend.apply(this, arguments);
+  };
   const F = window.fetch;
   if (F) window.fetch = function (input, init) {
     try {
@@ -62,7 +69,7 @@
   const pad = (n) => String(n).padStart(2, '0');
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  const CONF = Object.assign({ titre: 'Partiel - {matiere}', campus: 'Toulouse', exclure: 'Laboratoire, Studio', capa: '', ratio: 2, conc: 4 }, lsGet(KEY_CONF, {}));
+  const CONF = Object.assign({ titre: 'Partiel - {matiere}', campus: 'Toulouse', exclure: 'Laboratoire, Studio', capa: '', ratio: 2, conc: 4, ecoles: '' }, lsGet(KEY_CONF, {}));
 
   async function api(method, path, body) {
     if (!HDR) throw new Error('session GesPlanning pas encore vue : navigue dans le planning (ouvre un groupe ou une semaine), puis réessaie');
@@ -196,10 +203,14 @@
   async function loadGroups(du, au, log) {
     const into = {};
     const year = YEAR || (() => { const d = new Date(du + 'T12:00:00'); return String(d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1); })();
-    const sc = SCHOOLS ? '&schools=' + SCHOOLS : '';
-    try { addGroups(await api('GET', '/studentsgroups?start=' + ms(du, 0) + '&end=' + ms(au, 1439) + sc), into); } catch (e) { log('Groupes de la période : ' + e.message, 1); }
+    const ec = SCHOOLS || String(CONF.ecoles || '').replace(/\s/g, '');
+    const sc = ec ? '&schools=' + ec : '';
+    PASSIVE.forEach((j) => addGroups(j, into));
+    if (PASSIVE.length) log(Object.keys(into).length + ' groupe(s) déjà chargés par GesPlanning');
+    if (!ec) log('Identifiant d\'école inconnu : ouvre la page Étudiants de GesPlanning (ou remplis « Écoles (id) » dans les Réglages), puis relance l\'analyse.', 1);
+    if (ec) try { addGroups(await api('GET', '/studentsgroups?start=' + ms(du, 0) + '&end=' + ms(au, 1439) + sc), into); } catch (e) { log('Groupes de la période : ' + e.message, 1); }
     let roots = [];
-    try { const j = await api('GET', '/studentsgroups/' + year + '?isclass=true' + sc + '&includeDesisted=false'); const r = {}; addGroups(j, r); roots = Object.values(r); Object.keys(r).forEach((k) => { if (!into[k]) into[k] = r[k]; }); } catch (e) { log('Groupes-classes ' + year + ' : ' + e.message, 1); }
+    if (ec) try { const j = await api('GET', '/studentsgroups/' + year + '?isclass=true' + sc + '&includeDesisted=false'); const r = {}; addGroups(j, r); roots = Object.values(r); Object.keys(r).forEach((k) => { if (!into[k]) into[k] = r[k]; }); } catch (e) { log('Groupes-classes ' + year + ' : ' + e.message, 1); }
     // sous-groupes : enfants de chaque groupe-classe, puis enfants des enfants (deux niveaux)
     let lvl = roots, vus = new Set(roots.map((g) => g.id));
     for (let d = 0; d < 2 && lvl.length; d++) {
@@ -287,6 +298,7 @@
       '<span>Titre</span><input data-c="titre" style="' + inp + '" title="{matiere} et {groupe} sont remplacés">' +
       '<span>Campus</span><input data-c="campus" style="' + inp + '" title="Seules les salles de ce campus sont proposées">' +
       '<span>Salles exclues</span><input data-c="exclure" style="' + inp + '" title="Mots du nom de salle, séparés par des virgules">' +
+      '<span>Écoles (id)</span><input data-c="ecoles" style="' + inp + ';width:160px" title="Seulement si le script ne le trouve pas seul : nombre après schools= dans les adresses de l\'API">' +
       '<span>Places par étudiant</span><input data-c="ratio" type="number" min="1" max="4" style="' + inp + ';width:60px" title="2 = une rangée sur deux">' +
       '<span>Capacités à la main</span><textarea data-c="capa" rows="3" style="' + inp + '" placeholder="Seulement si GesPlanning ne donne pas la capacité : une salle par ligne, Nom = places"></textarea>' +
       '</div></details>' +
@@ -342,7 +354,7 @@
     ITEMS = readItems($('[data-f=csv]').value).filter((x) => !x.iso || (x.iso >= du && x.iso <= au));
     if (!ITEMS.length) throw new Error('aucune ligne dans cette plage');
     status('Lecture des groupes...');
-    if (!GROUPS || !Object.keys(GROUPS).length) GROUPS = await loadGroups(du, au, log);
+    GROUPS = await loadGroups(du, au, log);
     log(Object.keys(GROUPS).length + ' groupe(s) lus dans GesPlanning');
     ITEMS.forEach((it) => {
       if (it.err) return;
