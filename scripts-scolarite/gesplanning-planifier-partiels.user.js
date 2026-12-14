@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GESPlanning - Planifier les partiels
 // @namespace    jay.gesplanning
-// @version      1.0
+// @version      1.1
 // @description  Crée les partiels d'un CSV (export de l'appli Suivi scolarité) sur une plage de dates, avec le bon groupe et des salles choisies selon l'effectif (une rangée sur deux)
 // @match        https://planning.reseau-ges.fr/*
 // @run-at       document-start
@@ -71,8 +71,21 @@
     const init = { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), __gpp: 1 };
     const r = await F.call(window, API + path, init);
     const t = await r.text();
+    diag(method + ' ' + path.split('?')[0] + ' : HTTP ' + r.status + ', ' + t.length + ' caractères, forme ' + shape(t));
     if (!r.ok) throw new Error(method + ' ' + path.split('?')[0] + ' : HTTP ' + r.status + (t ? ' ' + t.slice(0, 160) : ''));
     try { return t ? JSON.parse(t) : null; } catch (e) { return t; }
+  }
+  // diagnostic : forme des réponses (noms de champs seulement, jamais les valeurs)
+  const DIAG = [];
+  const diag = (m) => { DIAG.push(m); if (DIAG.length > 200) DIAG.shift(); };
+  function shape(t) {
+    let j; try { j = JSON.parse(t); } catch (e) { return 'texte'; }
+    const one = (x, d) => {
+      if (Array.isArray(x)) return '[' + x.length + (x.length ? ' x ' + one(x[0], d + 1) : '') + ']';
+      if (x && typeof x === 'object') return d > 2 ? '{...}' : '{' + Object.keys(x).slice(0, 25).map((k) => k + (x[k] && typeof x[k] === 'object' ? ':' + one(x[k], d + 1) : '')).join(',') + '}';
+      return typeof x;
+    };
+    return one(j, 0);
   }
   async function pool(items, n, fn) {
     let i = 0; const out = new Array(items.length);
@@ -89,8 +102,13 @@
     Object.keys(x).forEach((k) => { const v = x[k]; if (v && typeof v === 'object') walk(v, cb, k, a2); });
   }
   const NAME_F = ['name', 'label', 'nom', 'title', 'libelle', 'full_name', 'fullName', 'display_name'];
-  const nameOf = (o) => { for (const f of NAME_F) if (typeof o[f] === 'string' && o[f].trim()) return o[f].trim(); return ''; };
-  const idOf = (o) => (typeof o.id === 'number' ? o.id : /^\d+$/.test(String(o.id || '')) ? +o.id : null);
+  const nameOf = (o) => {
+    for (const f of NAME_F) if (typeof o[f] === 'string' && o[f].trim()) return o[f].trim();
+    for (const k of Object.keys(o)) if (/(name|label|libelle|title)$/i.test(k) && typeof o[k] === 'string' && o[k].trim()) return o[k].trim();
+    return '';
+  };
+  const ID_F = ['id', 'student_group_id', 'studentGroupId', 'group_id', 'groupId', 'room_id', 'roomId'];
+  const idOf = (o) => { for (const f of ID_F) { const v = o[f]; if (typeof v === 'number') return v; if (/^\d+$/.test(String(v || ''))) return +v; } return null; };
   const numField = (o, re) => { for (const k of Object.keys(o)) if (re.test(k) && (typeof o[k] === 'number' || /^\d+$/.test(String(o[k])))) return +o[k]; return null; };
 
   // ---------- Lecture du CSV ----------
@@ -165,6 +183,15 @@
       const k = norm(n);
       if (!into[k]) into[k] = { id, nom: n, nb: numField(o, /^(nb_?students|students?_?(count|number|nb)|nb_?etudiants|nbstudents|student_count|effectif)$/i) };
     });
+  }
+  // nom exact, sinon sans espaces ni tirets, sinon un seul groupe qui contient le nom
+  const squash = (s) => norm(s).replace(/[\s\-_]/g, '');
+  function findGroup(nom) {
+    const k = norm(nom); if (GROUPS[k]) return GROUPS[k];
+    const sq = squash(nom), L = Object.values(GROUPS);
+    const a = L.filter((g) => squash(g.nom) === sq); if (a.length === 1) return a[0];
+    const b = L.filter((g) => squash(g.nom).indexOf(sq) >= 0); if (b.length === 1) return b[0];
+    return null;
   }
   async function loadGroups(du, au, log) {
     const into = {};
@@ -263,7 +290,7 @@
       '<span>Places par étudiant</span><input data-c="ratio" type="number" min="1" max="4" style="' + inp + ';width:60px" title="2 = une rangée sur deux">' +
       '<span>Capacités à la main</span><textarea data-c="capa" rows="3" style="' + inp + '" placeholder="Seulement si GesPlanning ne donne pas la capacité : une salle par ligne, Nom = places"></textarea>' +
       '</div></details>' +
-      '<div style="display:flex;gap:8px;align-items:center">' + b('ana', '3. Analyser') + b('go', '4. Créer les lignes cochées', '#1a7f37') + '<span data-f="st" style="color:#444"></span></div>' +
+      '<div style="display:flex;gap:8px;align-items:center">' + b('ana', '3. Analyser') + b('go', '4. Créer les lignes cochées', '#1a7f37') + b('diag', 'Copier le diagnostic', '#555') + '<span data-f="st" style="color:#444"></span></div>' +
       '<div data-f="res"></div>' +
       '<pre data-f="log" style="margin:0;max-height:140px;overflow:auto;background:#f4f3ee;padding:6px;border-radius:6px;font:11px monospace;white-space:pre-wrap"></pre></div>';
     document.body.appendChild(panel);
@@ -282,10 +309,20 @@
       if (a === 'close') panel.style.display = 'none';
       if (a === 'ana') analyse().catch((x) => log('Erreur : ' + x.message, 1));
       if (a === 'go') create().catch((x) => log('Erreur : ' + x.message, 1));
+      if (a === 'diag') copyDiag();
     });
   }
   const $ = (s) => panel.querySelector(s);
   function log(m, err) { const el = $('[data-f=log]'); el.textContent += (err ? '⚠ ' : '') + m + '\n'; el.scrollTop = 1e9; }
+  function copyDiag() {
+    const g = GROUPS ? Object.values(GROUPS) : [];
+    const t = ['Session vue : ' + (HDR ? 'oui' : 'non') + ', écoles : ' + (SCHOOLS || '?') + ', année : ' + (YEAR || '?'),
+      'Groupes lus : ' + g.length, 'Exemples : ' + g.filter((x) => / - /.test(x.nom)).slice(0, 15).map((x) => x.nom + ' #' + x.id).join(' | '),
+      'Groupes cherchés : ' + [...new Set(ITEMS.map((x) => x.grp))].slice(0, 15).join(' | '),
+      'Journal :', $('[data-f=log]').textContent, 'Appels :'].concat(DIAG).join('\n');
+    const done = () => status('Diagnostic copié : colle-le à Claude.');
+    try { navigator.clipboard.writeText(t).then(done, () => { $('[data-f=log]').textContent += '\n' + t; status('Copie bloquée : le diagnostic est dans le journal.'); }); } catch (e) { $('[data-f=log]').textContent += '\n' + t; }
+  }
   function status(m) { $('[data-f=st]').textContent = m; }
   // plage par défaut = dates du CSV ; compte des lignes dans la plage
   function plage(reset) {
@@ -305,11 +342,11 @@
     ITEMS = readItems($('[data-f=csv]').value).filter((x) => !x.iso || (x.iso >= du && x.iso <= au));
     if (!ITEMS.length) throw new Error('aucune ligne dans cette plage');
     status('Lecture des groupes...');
-    if (!GROUPS) GROUPS = await loadGroups(du, au, log);
+    if (!GROUPS || !Object.keys(GROUPS).length) GROUPS = await loadGroups(du, au, log);
     log(Object.keys(GROUPS).length + ' groupe(s) lus dans GesPlanning');
     ITEMS.forEach((it) => {
       if (it.err) return;
-      const g = GROUPS[norm(it.grp)];
+      const g = findGroup(it.grp);
       if (!g) { it.err = 'groupe introuvable dans GesPlanning'; return; }
       it.gid = g.id; if (!it.nb && g.nb) { it.nb = g.nb; it.nbSrc = 'GesPlanning'; }
       if (!it.nb) it.err = 'nombre d\'étudiants inconnu';
