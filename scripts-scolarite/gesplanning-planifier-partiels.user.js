@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         GESPlanning - Planifier les partiels
 // @namespace    jay.gesplanning
-// @version      1.2
+// @version      1.3
 // @description  Crée les partiels d'un CSV (export de l'appli Suivi scolarité) sur une plage de dates, avec le bon groupe et des salles choisies selon l'effectif (une rangée sur deux)
 // @match        https://planning.reseau-ges.fr/*
 // @run-at       document-start
@@ -9,7 +9,7 @@
 // ==/UserScript==
 
 /*
-  Entrée : le CSV « Partiels en CSV (période) » de l'appli (Date;Début;Fin;Matière;Groupe GesPlanning;Nombre d'étudiants;École)
+  Entrée : le CSV « Partiels en CSV (période) » de l'appli (Date;Début;Fin;Matière;Groupe GesPlanning;Nombre d'étudiants;École;Salle;Salle de secours)
   ou le texte de « Copier le planning » (colonne Groupe GesPlanning « nom (nb) + nom (nb) »).
   Rien n'est créé sans passer par « Analyser » : le tableau montre groupe, créneau et salles avant « Créer ».
   Aucun jeton n'est écrit dans ce script : il reprend l'en-tête d'autorisation des requêtes que fait GesPlanning lui-même,
@@ -154,14 +154,15 @@
     const rows = parseCsv(text); if (!rows.length) return [];
     const H = rows[0].map(norm), col = (...names) => H.findIndex((h) => names.some((n) => h === n || h.indexOf(n) === 0));
     const cD = col('date'), cS = col('debut'), cE = col('fin'), cM = col('matiere', 'module'), cG = col('groupe gesplanning', 'groupe'),
-      cN = col("nombre d'etudiants", 'nombre', 'nb'), cDu = col('duree');
+      cN = col("nombre d'etudiants", 'nombre', 'nb'), cDu = col('duree'), cR2 = H.indexOf('salle de secours'), cR = H.indexOf('salle');
+    const salles = (t) => String(t || '').split(/\s*\+\s*/).map((x) => x.trim()).filter(Boolean);
     if (cD < 0 || cS < 0 || cM < 0 || cG < 0) throw new Error('colonnes Date, Début, Matière (ou Module) et Groupe GesPlanning attendues sur la première ligne');
     const out = [];
     rows.slice(1).forEach((r, i) => {
       const v = (c) => (c >= 0 ? String(r[c] || '').trim() : '');
       const iso = toIso(v(cD)), s = toMin(v(cS)); let e = toMin(v(cE));
       if (e == null && s != null) { const d = durMin(v(cDu)); if (d != null) e = s + d; }
-      const base = { ligne: i + 2, iso, s, e, mat: v(cM) };
+      const base = { ligne: i + 2, iso, s, e, mat: v(cM), salle: salles(v(cR)), secours: salles(v(cR2)) };
       const g = v(cG);
       // « nom (12) + nom (8) » (Copier le planning) ou un seul nom avec la colonne Nombre d'étudiants (CSV)
       const parts = g.split(/\s\+\s/).map((x) => x.trim()).filter(Boolean);
@@ -262,15 +263,33 @@
 
   // ---------- Contrôle des réservations existantes du groupe ----------
   const tms = (v) => (typeof v === 'number' ? v : v ? Date.parse(v) : NaN);
-  async function busy(gid, s, e) {
-    const j = await api('GET', '/planning/reservationsGroups?start=' + (s - 86400000) + '&end=' + (e + 86400000) + '&studentGroupId=' + gid + '&teacherId=0&disciplineId=0&roomIds=0&includeSubGroups=true&includeCanceled=false&token=' + Date.now());
-    const hits = [];
-    walk(j, (o) => {
-      const a = tms(o.start_date), b = tms(o.end_date);
-      if (isFinite(a) && isFinite(b) && a < e && s < b && !/cancel/i.test(String(o.state || ''))) hits.push((o.title || nameOf(o) || 'réservation') + ' ' + new Date(a).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
-    });
-    return [...new Set(hits)];
+  const hm = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  // salles d'une réservation : objets sous une clé « room(s) » (nom, sinon #id), ou liste d'identifiants
+  function roomNames(o) {
+    const out = [];
+    walk(o, (x, key) => { if (/rooms?$/i.test(String(key || ''))) { const n = nameOf(x) || (idOf(x) != null ? '#' + idOf(x) : ''); if (n && out.indexOf(n) < 0) out.push(n); } });
+    Object.keys(o).forEach((k) => { if (/rooms?(_?ids?)?$/i.test(k) && Array.isArray(o[k])) o[k].forEach((v) => { if (typeof v !== 'object' && out.indexOf('#' + v) < 0 && !out.some((n) => n === String(v))) out.push('#' + v); }); });
+    return out;
   }
+  // réservations du groupe (et de ses sous-groupes) qui chevauchent le créneau : {titre, s, e, salles}
+  async function existing(gid, s, e) {
+    const j = await api('GET', '/planning/reservationsGroups?start=' + (s - 86400000) + '&end=' + (e + 86400000) + '&studentGroupId=' + gid + '&teacherId=0&disciplineId=0&roomIds=0&includeSubGroups=true&includeCanceled=false&token=' + Date.now());
+    const out = [], vus = new Set();
+    walk(j, (o, key, anc) => {
+      if (Array.isArray(o.reservations) && o.reservations.length) return; // le détail est dans les réservations
+      const a = tms(o.start_date), b = tms(o.end_date);
+      if (!(isFinite(a) && isFinite(b) && a < e && s < b) || /cancel/i.test(String(o.state || ''))) return;
+      const par = anc.filter((x) => x && x.start_date && x !== o).pop() || {};
+      const titre = (o.title || par.title || nameOf(o) || 'réservation').trim();
+      const k = a + '|' + b + '|' + norm(titre); if (vus.has(k)) return; vus.add(k);
+      out.push({ titre, s: a, e: b, salles: roomNames(o) });
+    });
+    return out;
+  }
+  const memeMatiere = (titre, it) => { const t = norm(titre), m = norm(it.mat); return !!m && (t === norm(titleOf(it)) || t.indexOf(m) >= 0 || (t.length > 3 && m.indexOf(t.replace(/^partiel\s*-\s*/, '')) >= 0)); };
+  const memesSalles = (a, b) => a.length === b.length && a.every((x) => b.some((y) => sameRoom(x, y)));
+  const sameRoom = (a, b) => { const x = norm(a), y = norm(b); return x === y || x.indexOf(y + ' ') === 0 || y.indexOf(x + ' ') === 0 || x.indexOf(y + ' :') === 0 || y.indexOf(x + ' :') === 0; };
+  const resaTxt = (x) => x.titre + ' ' + hm(x.s) + '-' + hm(x.e) + (x.salles.length ? ' (' + x.salles.join(' + ') + ')' : '');
 
   // ---------- Fenêtre ----------
   let panel, ITEMS = [], busyRooms = [];
@@ -331,7 +350,7 @@
     const t = ['Session vue : ' + (HDR ? 'oui' : 'non') + ', écoles : ' + (SCHOOLS || '?') + ', année : ' + (YEAR || '?'),
       'Groupes lus : ' + g.length, 'Exemples : ' + g.filter((x) => / - /.test(x.nom)).slice(0, 15).map((x) => x.nom + ' #' + x.id).join(' | '),
       'Groupes cherchés : ' + [...new Set(ITEMS.map((x) => x.grp))].slice(0, 15).join(' | '),
-      'Journal :', $('[data-f=log]').textContent, 'Appels :'].concat(DIAG).join('\n');
+      'Lignes :'].concat(ITEMS.map((x) => x.iso + ' ' + (x.s != null ? hhmm(x.s) : '?') + ' ' + x.grp + (x.gid ? ' #' + x.gid : '') + ' : ' + (x.done ? 'créé' : x.err || 'prêt') + (x.rooms ? ' [' + x.rooms.map((r) => r.nom).join(' + ') + ']' : ''))).concat(['Journal :', $('[data-f=log]').textContent, 'Appels :']).concat(DIAG).join('\n');
     const done = () => status('Diagnostic copié : colle-le à Claude.');
     try { navigator.clipboard.writeText(t).then(done, () => { $('[data-f=log]').textContent += '\n' + t; status('Copie bloquée : le diagnostic est dans le journal.'); }); } catch (e) { $('[data-f=log]').textContent += '\n' + t; }
   }
@@ -371,8 +390,20 @@
     let k = 0;
     for (const it of ok) {
       status('Analyse ' + (++k) + ' / ' + ok.length + '...');
-      try { const h = await busy(it.gid, it.start, it.end); if (h.length) { it.err = 'groupe déjà occupé : ' + h.slice(0, 2).join(', '); continue; } }
+      let ex = [];
+      try { ex = await existing(it.gid, it.start, it.end); }
       catch (e) { it.warn = 'contrôle des réservations impossible (' + e.message + ')'; }
+      if (ex.length) {
+        const lbl = it.iso.split('-').reverse().join('/') + ' ' + hhmm(it.s) + ' ' + it.mat + ' (' + it.grp + ')';
+        const meme = ex.filter((x) => memeMatiere(x.titre, it)), exact = meme.filter((x) => x.s === it.start && x.e === it.end)[0];
+        if (exact) {
+          it.deja = true;
+          if (!it.salle.length || memesSalles(exact.salles, it.salle)) it.err = 'déjà dans GesPlanning' + (exact.salles.length ? ', salle ' + exact.salles.join(' + ') : '') + (it.salle.length ? ' : OK' : '');
+          else { it.err = 'déjà dans GesPlanning mais en ' + (exact.salles.join(' + ') || 'aucune salle') + ' au lieu de ' + it.salle.join(' + '); log(lbl + ' : ' + it.err, 1); }
+        } else if (meme.length) { it.err = 'déjà dans GesPlanning à un autre horaire : ' + meme.map(resaTxt).join(', '); log(lbl + ' : ' + it.err, 1); }
+        else { it.err = 'créneau déjà occupé par : ' + ex.map(resaTxt).join(', '); log(lbl + ' : ' + it.err, 1); }
+        continue;
+      }
       const ck = it.start + '-' + it.end;
       if (!roomCache[ck]) roomCache[ck] = roomsOf(await api('POST', '/me/campus/availableRooms', { start_dates: [it.start], end_dates: [it.end] }));
       const R = roomCache[ck];
@@ -380,7 +411,13 @@
       if (R.rooms.length && !R.rooms.some((r) => r.cap) && !warned) { warned = true; log('GesPlanning ne donne pas la capacité des salles : remplis « Capacités à la main » dans les Réglages.', 1); }
       // salles déjà prises par une ligne de ce lot qui chevauche
       const pris = new Set(busyRooms.filter((b) => b.s < it.end && it.start < b.e).map((b) => b.id));
-      const pick = pickRooms(R.rooms.filter((r) => !pris.has(r.id)), it.nb);
+      const libres = R.rooms.filter((r) => !pris.has(r.id));
+      // salle de l'appli, sinon salle de secours, sinon le script choisit
+      const parNom = (L) => { if (!L.length) return null; const got = L.map((n) => libres.filter((r) => sameRoom(r.nom, n))[0]); return got.every(Boolean) ? got.map((r) => Object.assign({ u: r.cap ? Math.floor(r.cap / CONF.ratio) : '?' }, r)) : null; };
+      let pick = parNom(it.salle);
+      if (pick) it.src = 'salle de l\'appli';
+      else if ((pick = parNom(it.secours))) { it.src = 'salle de secours'; if (it.salle.length) log(it.iso.split('-').reverse().join('/') + ' ' + hhmm(it.s) + ' ' + it.mat + ' : ' + it.salle.join(' + ') + ' prise, salle de secours ' + it.secours.join(' + ') + ' proposée', 1); }
+      else { pick = pickRooms(libres, it.nb); if (pick) { it.src = 'choisie par le script'; if (it.salle.length) log(it.iso.split('-').reverse().join('/') + ' ' + hhmm(it.s) + ' ' + it.mat + ' : ' + it.salle.concat(it.secours).join(', ') + ' prises, autre salle proposée', 1); } }
       if (!pick) { it.err = 'pas assez de salles libres pour ' + it.nb + ' étudiants (' + CONF.ratio + ' places par étudiant)'; continue; }
       it.rooms = pick; pick.forEach((r) => busyRooms.push({ id: r.id, s: it.start, e: it.end }));
     }
@@ -396,11 +433,11 @@
       ['', 'Date', 'Horaire', 'Titre', 'Groupe', 'Étudiants', 'Salles (places / utilisables)', 'État'].map((h) => '<th style="' + td + '">' + h + '</th>').join('') + '</tr></thead><tbody>' +
       sorted.map((it) => {
         const i = ITEMS.indexOf(it), ready = !it.err && !it.done;
-        return '<tr style="' + (it.err ? 'color:#a33' : it.done ? 'color:#1a7f37' : '') + '"><td style="' + td + '"><input type="checkbox" data-i="' + i + '"' + (ready ? ' checked' : ' disabled') + '></td>' +
+        return '<tr style="' + (it.deja && !/au lieu/.test(it.err) ? 'color:#1a7f37' : it.err ? 'color:#a33' : it.done ? 'color:#1a7f37' : '') + '"><td style="' + td + '"><input type="checkbox" data-i="' + i + '"' + (ready ? ' checked' : ' disabled') + '></td>' +
           '<td style="' + td + '">' + fr(it.iso) + '</td><td style="' + td + '">' + (it.s != null ? hhmm(it.s) : '?') + ' - ' + (it.e != null ? hhmm(it.e) : '?') + '</td>' +
           '<td style="' + td + '">' + esc(titleOf(it)) + '</td><td style="' + td + '">' + esc(it.grp) + (it.gid ? ' <span style="color:#888">#' + it.gid + '</span>' : '') + '</td>' +
           '<td style="' + td + '">' + (it.nb || '?') + (it.nbSrc ? ' <span style="color:#888">(' + it.nbSrc + ')</span>' : '') + '</td>' +
-          '<td style="' + td + '">' + (it.rooms ? it.rooms.map((r) => esc(r.nom) + ' (' + r.cap + ' / ' + r.u + ')').join('<br>') : '') + '</td>' +
+          '<td style="' + td + '">' + (it.rooms ? it.rooms.map((r) => esc(r.nom) + ' (' + r.cap + ' / ' + r.u + ')').join('<br>') + (it.src ? '<br><span style="color:#888">' + esc(it.src) + '</span>' : '') : it.salle && it.salle.length ? '<span style="color:#888">prévue : ' + esc(it.salle.join(' + ')) + '</span>' : '') + '</td>' +
           '<td style="' + td + '">' + esc(it.done ? 'créé' : it.err || 'prêt') + (it.warn ? '<br><span style="color:#b26b00">' + esc(it.warn) + '</span>' : '') + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
