@@ -153,13 +153,16 @@
     const H = rows[0].map(norm), col = (...names) => H.findIndex((h) => names.some((n) => h === n || h.indexOf(n) === 0));
     const cD = col('date'), cS = col('debut'), cE = col('fin'), cM = col('matiere', 'module'), cG = col('groupe gesplanning', 'groupe'),
       cN = col("nombre d'etudiants", 'nombre', 'nb'), cDu = col('duree');
+    // salles choisies dans l'appli (facultatif) : « S002 » ou « S002 + S004 »
+    const cSa = H.findIndex((h) => h === 'salle' || h === 'salles'), cSec = col('salle de secours', 'salle secours', 'secours');
+    const salles = (t) => String(t || '').split(/\s*\+\s*/).map((x) => x.trim()).filter(Boolean);
     if (cD < 0 || cS < 0 || cM < 0 || cG < 0) throw new Error('colonnes Date, Début, Matière (ou Module) et Groupe GesPlanning attendues sur la première ligne');
     const out = [];
     rows.slice(1).forEach((r, i) => {
       const v = (c) => (c >= 0 ? String(r[c] || '').trim() : '');
       const iso = toIso(v(cD)), s = toMin(v(cS)); let e = toMin(v(cE));
       if (e == null && s != null) { const d = durMin(v(cDu)); if (d != null) e = s + d; }
-      const base = { ligne: i + 2, iso, s, e, mat: v(cM) };
+      const base = { ligne: i + 2, iso, s, e, mat: v(cM), salles: salles(v(cSa)), secours: salles(v(cSec)) };
       const g = v(cG);
       // « nom (12) + nom (8) » (Copier le planning) ou un seul nom avec la colonne Nombre d'étudiants (CSV)
       const parts = g.split(/\s\+\s/).map((x) => x.trim()).filter(Boolean);
@@ -244,6 +247,18 @@
     if (!out.length) walk(json, (o, key, anc) => { if (numField(o, /^(capacity|capacite|places|nb_?places|seats)$/i) != null) push(o, anc); });
     const dansCampus = camp ? out.filter((r) => norm(r.where + ' ' + r.nom).indexOf(camp) >= 0) : out;
     return { all: out, rooms: dansCampus.length ? dansCampus : out, campusTrouve: !camp || dansCampus.length > 0 };
+  }
+  // salles nommées dans le CSV : toutes doivent être libres (sinon null)
+  function roomsByName(free, names) {
+    if (!names || !names.length) return null;
+    const out = [];
+    for (const n of names) {
+      const k = norm(n), re = new RegExp('(^|[^a-z0-9])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'); // « S004 » trouve « Toulouse - S004 », mais « S003 » ne prend pas « S003 A »
+      const r = free.find((x) => norm(x.nom) === k) || free.find((x) => re.test(norm(x.nom)));
+      if (!r || out.includes(r)) return null;
+      out.push(r);
+    }
+    return out.map((r) => Object.assign({ u: r.cap ? Math.floor(r.cap / CONF.ratio) : '?' }, r, { cap: r.cap || '?' }));
   }
   // plus petite salle qui suffit, sinon plusieurs salles (des plus grandes aux plus petites, puis on retire l'inutile)
   function pickRooms(free, nb) {
@@ -377,11 +392,20 @@
       if (!roomCache[ck]) roomCache[ck] = roomsOf(await api('POST', '/me/campus/availableRooms', { start_dates: [it.start], end_dates: [it.end] }));
       const R = roomCache[ck];
       if (!R.campusTrouve && !warned) { warned = true; log('Campus « ' + CONF.campus + ' » introuvable dans la réponse : toutes les salles libres sont proposées, vérifie le tableau.', 1); }
-      if (R.rooms.length && !R.rooms.some((r) => r.cap) && !warned) { warned = true; log('GesPlanning ne donne pas la capacité des salles : remplis « Capacités à la main » dans les Réglages.', 1); }
       // salles déjà prises par une ligne de ce lot qui chevauche
       const pris = new Set(busyRooms.filter((b) => b.s < it.end && it.start < b.e).map((b) => b.id));
-      const pick = pickRooms(R.rooms.filter((r) => !pris.has(r.id)), it.nb);
-      if (!pick) { it.err = 'pas assez de salles libres pour ' + it.nb + ' étudiants (' + CONF.ratio + ' places par étudiant)'; continue; }
+      const libres = R.all.filter((r) => !pris.has(r.id));
+      let pick = roomsByName(libres, it.salles);
+      if (!pick && it.salles.length) {
+        pick = roomsByName(libres, it.secours);
+        if (pick) it.warn = (it.warn ? it.warn + ' ; ' : '') + it.salles.join(' + ') + ' pas libre : salle de secours';
+      }
+      if (!pick) {
+        if (it.salles.length) it.warn = (it.warn ? it.warn + ' ; ' : '') + (it.salles.join(' + ') + (it.secours.length ? ' et ' + it.secours.join(' + ') : '')) + ' pas libres : choix automatique';
+        if (R.rooms.length && !R.rooms.some((r) => r.cap) && !warned) { warned = true; log('GesPlanning ne donne pas la capacité des salles : indique une salle dans le CSV ou remplis « Capacités à la main » dans les Réglages.', 1); }
+        pick = pickRooms(R.rooms.filter((r) => !pris.has(r.id)), it.nb);
+      }
+      if (!pick) { it.err = (it.salles.length ? 'salles du CSV pas libres, et ' : '') + 'pas assez de salles libres pour ' + it.nb + ' étudiants (' + CONF.ratio + ' places par étudiant)'; continue; }
       it.rooms = pick; pick.forEach((r) => busyRooms.push({ id: r.id, s: it.start, e: it.end }));
     }
     draw();
