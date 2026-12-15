@@ -1,0 +1,51 @@
+# Reconstruit ges-tools/dist/ges-tools.user.js à chaque modification d'un module ou du design commun.
+# Tampermonkey récupère ensuite la nouvelle version tout seul (adresse @updateURL).
+name: Build GES Tools
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ges-tools/modules/**'
+      - 'ges-tools/core/**'
+      - 'ges-tools/build.js'
+      - 'ges-tools/package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ges-tools
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Assembler le script
+        working-directory: ges-tools
+        run: node build.js
+
+      - name: Vérifier la syntaxe
+        working-directory: ges-tools
+        run: node --check dist/ges-tools.user.js
+
+      - name: Enregistrer le script assemblé
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ges-tools/dist/ges-tools.user.js
+          if git diff --cached --quiet; then
+            echo "Rien de nouveau"
+          else
+            git commit -m "GES Tools : script assemblé (build ${GITHUB_RUN_NUMBER})"
+            git pull --rebase origin main
+            git push
+          fi

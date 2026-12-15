@@ -1,0 +1,11 @@
+{
+  "name": "ges-tools",
+  "displayName": "GES Tools",
+  "version": "2.0",
+  "updateURL": "https://raw.githubusercontent.com/Owlynn/TamperMonkeyScripts/main/ges-tools/dist/ges-tools.user.js",
+  "description": "Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page",
+  "private": true,
+  "scripts": {
+    "build": "node build.js"
+  }
+}
