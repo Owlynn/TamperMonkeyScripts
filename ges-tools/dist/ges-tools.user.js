@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.1
+// @version     2.0.2
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -2220,6 +2220,7 @@ GXCore.define({"id":"gesplanning-export-groupes","name":"Export des groupes","gr
       '<div class="gx-log" data-r="log"></div>' +
       '<div class="gx-actions">' +
       '<button class="gx-btn is-primary" data-a="run">Lancer</button>' +
+      '<button class="gx-btn" data-a="stop">Stop</button>' +
       '<span class="gx-spacer"></span>' +
       '<button class="gx-btn is-ghost" data-a="copy">Copier le log</button>' +
       '<button class="gx-btn is-ghost" data-a="clear">Vider</button></div>';
@@ -2229,6 +2230,7 @@ GXCore.define({"id":"gesplanning-export-groupes","name":"Export des groupes","gr
     p.body.addEventListener('click', (e) => {
       const a = e.target.getAttribute && e.target.getAttribute('data-a');
       if (a === 'run') { ss.set(KEY_TRIES, '0'); run(); }
+      if (a === 'stop') stop();
       if (a === 'copy') navigator.clipboard.writeText(logLines.join('\n')).then(() => setStatus('Log copié'));
       if (a === 'clear') { logLines = []; ss.set(KEY_LOG, '[]'); logBox.textContent = ''; }
     });
@@ -2260,10 +2262,24 @@ GXCore.define({"id":"gesplanning-export-groupes","name":"Export des groupes","gr
     }
   });
 
+  // ---------- Arrêt ----------
+  let stopFlag = false, resumeTimer = null;
+  const STOP = new Error('Arrêté');
+  const checkStop = () => { if (stopFlag) throw STOP; };
+  function stop() {
+    if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+    ss.del(KEY_RUN);
+    if (!running) { setStatus('Arrêté'); log('Reprise automatique annulée'); return; }
+    stopFlag = true;
+    setStatus('Arrêt demandé...');
+    log('Arrêt demandé');
+  }
+
   // ---------- Étapes ----------
   async function checkAllSchools() {
     let clicked = 0;
     for (let i = 0; i < 60; i++) {
+      checkStop();
       const boxes = [...document.querySelectorAll('p-checkbox[name="schools"] .ui-chkbox-box')];
       if (!boxes.length) { log('Liste des écoles introuvable'); break; }
       const next = boxes.find((b) => !b.classList.contains('ui-state-active'));
@@ -2328,6 +2344,7 @@ GXCore.define({"id":"gesplanning-export-groupes","name":"Export des groupes","gr
     const tried = new Set();
     let n = 0;
     for (let guard = 0; guard < 3000; guard++) {
+      checkStop();
       // On relit le tableau à chaque fois et on prend le premier groupe encore replié
       const next = rowEntries().find((r) => !tried.has(r.key) && isCollapsed(r.tg));
       if (!next) { log('Dépliage terminé : ' + n + ' groupes dépliés'); return; }
@@ -2399,13 +2416,17 @@ GXCore.define({"id":"gesplanning-export-groupes","name":"Export des groupes","gr
   async function run() {
     if (running) return;
     running = true;
+    stopFlag = false;
+    resumeTimer = null;
     ss.set(KEY_RUN, '1');
     runBtn && (runBtn.disabled = true);
     try {
       log('Début');
       await checkAllSchools();
       setStatus('Chargement des groupes...');
+      checkStop();
       const c = await waitStable();
+      checkStop();
       log('Lignes chargées : ' + c);
       if (!c) { log('Aucune ligne de groupe trouvée', true); return; }
       if (EXPAND_CHILDREN) {
@@ -2415,6 +2436,7 @@ GXCore.define({"id":"gesplanning-export-groupes","name":"Export des groupes","gr
       } else {
         log('Dépliage désactivé (les ' + c + ' lignes sont déjà les groupes)');
       }
+      checkStop();
       setStatus('Export...');
       const data = readRows();
       log('Groupes lus : ' + data.rows.length);
@@ -2447,6 +2469,7 @@ GXCore.define({"id":"gesplanning-export-groupes","name":"Export des groupes","gr
       log('CSV téléchargé');
       setStatus('Terminé : ' + data.rows.length + ' groupes');
     } catch (e) {
+      if (e === STOP) { log('Arrêté, aucun CSV généré'); setStatus('Arrêté'); return; }
       log(e.message + '\n' + (e.stack || ''), true);
       setStatus('Erreur, voir le log');
     } finally {
@@ -2464,7 +2487,7 @@ GXCore.define({"id":"gesplanning-export-groupes","name":"Export des groupes","gr
     ss.set(KEY_TRIES, String(tries));
     if (tries <= 3) {
       log('Reprise après rechargement (essai ' + tries + '/3)');
-      setTimeout(run, 2000);
+      resumeTimer = setTimeout(run, 2000);
     } else {
       ss.del(KEY_RUN);
       log('Trop de rechargements, arrêt. Clique sur Lancer.', true);
@@ -2766,7 +2789,7 @@ GXCore.define({"id":"gesplanning-partiels","name":"Planifier les partiels","grou
       '<div class="gx-status" data-f="st"></div>' +
       '<div data-f="res" class="gx-pad"></div>' +
       '<pre data-f="log" class="gx-log is-short"></pre>' +
-      '<div class="gx-actions">' + b('ana', '3. Analyser') + b('go', '4. Créer les lignes cochées', 'is-success') +
+      '<div class="gx-actions">' + b('ana', '3. Analyser') + b('go', '4. Créer les lignes cochées', 'is-success') + b('stop', 'Stop') +
       '<span class="gx-spacer"></span>' + b('diag', 'Copier le diagnostic', 'is-ghost') + '</div>';
     const $ = (s) => panel.querySelector(s);
     Object.keys(CONF).forEach((k) => { const el = $('[data-c="' + k + '"]'); if (el) el.value = CONF[k]; });
@@ -2781,6 +2804,7 @@ GXCore.define({"id":"gesplanning-partiels","name":"Planifier les partiels","grou
       const a = e.target.dataset && e.target.dataset.a;
       if (a === 'ana') analyse().catch((x) => log('Erreur : ' + x.message, 1));
       if (a === 'go') create().catch((x) => log('Erreur : ' + x.message, 1));
+      if (a === 'stop') { stopFlag = true; status('Arrêt demandé, fin de la ligne en cours...'); }
       if (a === 'diag') copyDiag();
     });
   }
@@ -2807,7 +2831,9 @@ GXCore.define({"id":"gesplanning-partiels","name":"Planifier les partiels","grou
     $('[data-f=plage]').textContent = all.length ? n + ' ligne(s) sur ' + all.length + ' dans la plage' : '';
   }
 
+  let stopFlag = false;
   async function analyse() {
+    stopFlag = false;
     $('[data-f=log]').textContent = ''; $('[data-f=res]').innerHTML = '';
     const du = $('[data-f=du]').value, au = $('[data-f=au]').value;
     if (!du || !au || au < du) throw new Error('choisis une plage de dates valide');
@@ -2815,6 +2841,7 @@ GXCore.define({"id":"gesplanning-partiels","name":"Planifier les partiels","grou
     if (!ITEMS.length) throw new Error('aucune ligne dans cette plage');
     status('Lecture des groupes...');
     GROUPS = await loadGroups(du, au, log);
+    if (stopFlag) { status('Analyse arrêtée. Rien n\'est créé.'); return; }
     log(Object.keys(GROUPS).length + ' groupe(s) lus dans GesPlanning');
     ITEMS.forEach((it) => {
       if (it.err) return;
@@ -2830,6 +2857,11 @@ GXCore.define({"id":"gesplanning-partiels","name":"Planifier les partiels","grou
     const roomCache = {}; busyRooms = []; let warned = false;
     let k = 0;
     for (const it of ok) {
+      if (stopFlag) {
+        ok.filter((x) => !x.err && !x.rooms).forEach((x) => { x.err = 'non analysé (arrêté)'; });
+        log('Analyse arrêtée : les lignes restantes ne sont pas vérifiées', 1);
+        break;
+      }
       status('Analyse ' + (++k) + ' / ' + ok.length + '...');
       try { const h = await busy(it.gid, it.start, it.end); if (h.length) { it.err = 'groupe déjà occupé : ' + h.slice(0, 2).join(', '); continue; } }
       catch (e) { it.warn = 'contrôle des réservations impossible (' + e.message + ')'; }
@@ -2846,7 +2878,7 @@ GXCore.define({"id":"gesplanning-partiels","name":"Planifier les partiels","grou
     }
     draw();
     const n = ITEMS.filter((x) => !x.err).length;
-    status(n + ' partiel(s) prêt(s), ' + (ITEMS.length - n) + ' à revoir. Rien n\'est encore créé.');
+    status((stopFlag ? 'Arrêté. ' : '') + n + ' partiel(s) prêt(s), ' + (ITEMS.length - n) + ' à revoir. Rien n\'est encore créé.');
   }
   function draw() {
     const fr = (iso) => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '?';
@@ -2864,11 +2896,13 @@ GXCore.define({"id":"gesplanning-partiels","name":"Planifier les partiels","grou
       }).join('') + '</tbody></table>';
   }
   async function create() {
+    stopFlag = false;
     const sel = [...panel.querySelectorAll('[data-i]:checked')].map((c) => ITEMS[+c.dataset.i]).filter((it) => it && !it.err && !it.done && it.rooms);
     if (!sel.length) throw new Error('rien à créer : lance d\'abord « Analyser »');
     if (!confirm('Créer ' + sel.length + ' partiel(s) dans GesPlanning ?')) return;
     let ok = 0;
     for (const it of sel) {
+      if (stopFlag) { log('Création arrêtée : ' + (sel.length - ok) + ' ligne(s) non créée(s)', 1); break; }
       status('Création ' + (ok + 1) + ' / ' + sel.length + '...');
       const resa = { reservation_type: 4, state: 'PUBLISHED', is_async: false, student_group_modality_id: 1, reservation_user_infos: [], start_date: it.start, end_date: it.end,
         is_electronic_signature: false, rooms: it.rooms.map((r) => r.id), other_teachers: [], teacher_prestations: [], title: titleOf(it), student_group_id: it.gid };
@@ -2880,7 +2914,7 @@ GXCore.define({"id":"gesplanning-partiels","name":"Planifier les partiels","grou
       } catch (e) { it.err = 'échec : ' + e.message; log(titleOf(it) + ' : ' + e.message, 1); }
       draw(); await sleep(300);
     }
-    status(ok + ' partiel(s) créé(s) sur ' + sel.length + '. Recharge le planning pour les voir.');
+    status((stopFlag ? 'Arrêté. ' : '') + ok + ' partiel(s) créé(s) sur ' + sel.length + '. Recharge le planning pour les voir.');
   }
 
   GX.onOpen(ui);
@@ -3020,7 +3054,9 @@ GXCore.define({"id":"outlook-signatures-csv","name":"Export des signatures","gro
     return waitFor(() => getRows().length >= expectedCount, 5000);
   }
 
+  let stopFlag = false;
   async function run(statusEl) {
+    stopFlag = false;
     const total = getRows().length;
     if (!total) {
       statusEl.textContent = 'Aucune signature trouvée. Ouvre Paramètres > Courrier > Rédiger et répondre, avec la liste des signatures visible.';
@@ -3028,6 +3064,11 @@ GXCore.define({"id":"outlook-signatures-csv","name":"Export des signatures","gro
     }
     const results = [];
     for (let i = 0; i < total; i++) {
+      if (stopFlag) {
+        download(results);
+        statusEl.textContent = `Arrêté : ${results.length} signature(s) exportée(s) dans le CSV partiel`;
+        return;
+      }
       const rows = getRows();
       if (rows.length < total) {
         log('Liste incomplete, arret a', i);
@@ -3069,9 +3110,15 @@ GXCore.define({"id":"outlook-signatures-csv","name":"Export des signatures","gro
   body.innerHTML = '<div class="gx-section gx-hint">Ouvre Paramètres > Courrier > Rédiger et répondre, avec la liste des signatures visible. '
     + 'Le script ouvre chaque signature et télécharge un CSV shortcut, expanded, tags pour Auto Text Expander.</div>'
     + '<div class="gx-status" data-r="st">Prêt</div>'
-    + '<div class="gx-actions"><button class="gx-btn is-primary" data-a="run">Exporter les signatures (CSV)</button></div>';
+    + '<div class="gx-actions"><button class="gx-btn is-primary" data-a="run">Exporter les signatures (CSV)</button>'
+    + '<button class="gx-btn" data-a="stop">Stop</button></div>';
   const b = body.querySelector('[data-a="run"]');
   const s = body.querySelector('[data-r="st"]');
+  body.querySelector('[data-a="stop"]').onclick = () => {
+    if (!b.disabled) return;
+    stopFlag = true;
+    s.textContent = 'Arrêt demandé, fin de la signature en cours...';
+  };
   b.onclick = async () => {
     b.disabled = true;
     try { await run(s); } catch (e) { console.error(e); s.textContent = 'Erreur : ' + e.message; }
