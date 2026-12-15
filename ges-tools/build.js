@@ -26,7 +26,7 @@ const ROOT = __dirname;
 const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 // Tampermonkey ne met à jour que si @version augmente : on ajoute un numéro qui monte à chaque build.
-const stamp = process.env.GITHUB_RUN_NUMBER || new Date().toISOString().replace(/\D/g, '').slice(0, 12);
+const stamp = process.env.GITHUB_RUN_NUMBER || '0';
 const version = pkg.version + '.' + stamp;
 
 function parseModule(file) {

@@ -139,7 +139,9 @@
     return waitFor(() => getRows().length >= expectedCount, 5000);
   }
 
+  let stopFlag = false;
   async function run(statusEl) {
+    stopFlag = false;
     const total = getRows().length;
     if (!total) {
       statusEl.textContent = 'Aucune signature trouvée. Ouvre Paramètres > Courrier > Rédiger et répondre, avec la liste des signatures visible.';
@@ -147,6 +149,11 @@
     }
     const results = [];
     for (let i = 0; i < total; i++) {
+      if (stopFlag) {
+        download(results);
+        statusEl.textContent = `Arrêté : ${results.length} signature(s) exportée(s) dans le CSV partiel`;
+        return;
+      }
       const rows = getRows();
       if (rows.length < total) {
         log('Liste incomplete, arret a', i);
@@ -188,9 +195,15 @@
   body.innerHTML = '<div class="gx-section gx-hint">Ouvre Paramètres > Courrier > Rédiger et répondre, avec la liste des signatures visible. '
     + 'Le script ouvre chaque signature et télécharge un CSV shortcut, expanded, tags pour Auto Text Expander.</div>'
     + '<div class="gx-status" data-r="st">Prêt</div>'
-    + '<div class="gx-actions"><button class="gx-btn is-primary" data-a="run">Exporter les signatures (CSV)</button></div>';
+    + '<div class="gx-actions"><button class="gx-btn is-primary" data-a="run">Exporter les signatures (CSV)</button>'
+    + '<button class="gx-btn" data-a="stop">Stop</button></div>';
   const b = body.querySelector('[data-a="run"]');
   const s = body.querySelector('[data-r="st"]');
+  body.querySelector('[data-a="stop"]').onclick = () => {
+    if (!b.disabled) return;
+    stopFlag = true;
+    s.textContent = 'Arrêt demandé, fin de la signature en cours...';
+  };
   b.onclick = async () => {
     b.disabled = true;
     try { await run(s); } catch (e) { console.error(e); s.textContent = 'Erreur : ' + e.message; }

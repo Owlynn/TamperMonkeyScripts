@@ -40,6 +40,7 @@
       '<div class="gx-log" data-r="log"></div>' +
       '<div class="gx-actions">' +
       '<button class="gx-btn is-primary" data-a="run">Lancer</button>' +
+      '<button class="gx-btn" data-a="stop">Stop</button>' +
       '<span class="gx-spacer"></span>' +
       '<button class="gx-btn is-ghost" data-a="copy">Copier le log</button>' +
       '<button class="gx-btn is-ghost" data-a="clear">Vider</button></div>';
@@ -49,6 +50,7 @@
     p.body.addEventListener('click', (e) => {
       const a = e.target.getAttribute && e.target.getAttribute('data-a');
       if (a === 'run') { ss.set(KEY_TRIES, '0'); run(); }
+      if (a === 'stop') stop();
       if (a === 'copy') navigator.clipboard.writeText(logLines.join('\n')).then(() => setStatus('Log copié'));
       if (a === 'clear') { logLines = []; ss.set(KEY_LOG, '[]'); logBox.textContent = ''; }
     });
@@ -80,10 +82,24 @@
     }
   });
 
+  // ---------- Arrêt ----------
+  let stopFlag = false, resumeTimer = null;
+  const STOP = new Error('Arrêté');
+  const checkStop = () => { if (stopFlag) throw STOP; };
+  function stop() {
+    if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+    ss.del(KEY_RUN);
+    if (!running) { setStatus('Arrêté'); log('Reprise automatique annulée'); return; }
+    stopFlag = true;
+    setStatus('Arrêt demandé...');
+    log('Arrêt demandé');
+  }
+
   // ---------- Étapes ----------
   async function checkAllSchools() {
     let clicked = 0;
     for (let i = 0; i < 60; i++) {
+      checkStop();
       const boxes = [...document.querySelectorAll('p-checkbox[name="schools"] .ui-chkbox-box')];
       if (!boxes.length) { log('Liste des écoles introuvable'); break; }
       const next = boxes.find((b) => !b.classList.contains('ui-state-active'));
@@ -148,6 +164,7 @@
     const tried = new Set();
     let n = 0;
     for (let guard = 0; guard < 3000; guard++) {
+      checkStop();
       // On relit le tableau à chaque fois et on prend le premier groupe encore replié
       const next = rowEntries().find((r) => !tried.has(r.key) && isCollapsed(r.tg));
       if (!next) { log('Dépliage terminé : ' + n + ' groupes dépliés'); return; }
@@ -219,13 +236,17 @@
   async function run() {
     if (running) return;
     running = true;
+    stopFlag = false;
+    resumeTimer = null;
     ss.set(KEY_RUN, '1');
     runBtn && (runBtn.disabled = true);
     try {
       log('Début');
       await checkAllSchools();
       setStatus('Chargement des groupes...');
+      checkStop();
       const c = await waitStable();
+      checkStop();
       log('Lignes chargées : ' + c);
       if (!c) { log('Aucune ligne de groupe trouvée', true); return; }
       if (EXPAND_CHILDREN) {
@@ -235,6 +256,7 @@
       } else {
         log('Dépliage désactivé (les ' + c + ' lignes sont déjà les groupes)');
       }
+      checkStop();
       setStatus('Export...');
       const data = readRows();
       log('Groupes lus : ' + data.rows.length);
@@ -267,6 +289,7 @@
       log('CSV téléchargé');
       setStatus('Terminé : ' + data.rows.length + ' groupes');
     } catch (e) {
+      if (e === STOP) { log('Arrêté, aucun CSV généré'); setStatus('Arrêté'); return; }
       log(e.message + '\n' + (e.stack || ''), true);
       setStatus('Erreur, voir le log');
     } finally {
@@ -284,7 +307,7 @@
     ss.set(KEY_TRIES, String(tries));
     if (tries <= 3) {
       log('Reprise après rechargement (essai ' + tries + '/3)');
-      setTimeout(run, 2000);
+      resumeTimer = setTimeout(run, 2000);
     } else {
       ss.del(KEY_RUN);
       log('Trop de rechargements, arrêt. Clique sur Lancer.', true);

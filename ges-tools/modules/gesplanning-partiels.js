@@ -297,7 +297,7 @@
       '<div class="gx-status" data-f="st"></div>' +
       '<div data-f="res" class="gx-pad"></div>' +
       '<pre data-f="log" class="gx-log is-short"></pre>' +
-      '<div class="gx-actions">' + b('ana', '3. Analyser') + b('go', '4. Créer les lignes cochées', 'is-success') +
+      '<div class="gx-actions">' + b('ana', '3. Analyser') + b('go', '4. Créer les lignes cochées', 'is-success') + b('stop', 'Stop') +
       '<span class="gx-spacer"></span>' + b('diag', 'Copier le diagnostic', 'is-ghost') + '</div>';
     const $ = (s) => panel.querySelector(s);
     Object.keys(CONF).forEach((k) => { const el = $('[data-c="' + k + '"]'); if (el) el.value = CONF[k]; });
@@ -312,6 +312,7 @@
       const a = e.target.dataset && e.target.dataset.a;
       if (a === 'ana') analyse().catch((x) => log('Erreur : ' + x.message, 1));
       if (a === 'go') create().catch((x) => log('Erreur : ' + x.message, 1));
+      if (a === 'stop') { stopFlag = true; status('Arrêt demandé, fin de la ligne en cours...'); }
       if (a === 'diag') copyDiag();
     });
   }
@@ -338,7 +339,9 @@
     $('[data-f=plage]').textContent = all.length ? n + ' ligne(s) sur ' + all.length + ' dans la plage' : '';
   }
 
+  let stopFlag = false;
   async function analyse() {
+    stopFlag = false;
     $('[data-f=log]').textContent = ''; $('[data-f=res]').innerHTML = '';
     const du = $('[data-f=du]').value, au = $('[data-f=au]').value;
     if (!du || !au || au < du) throw new Error('choisis une plage de dates valide');
@@ -346,6 +349,7 @@
     if (!ITEMS.length) throw new Error('aucune ligne dans cette plage');
     status('Lecture des groupes...');
     GROUPS = await loadGroups(du, au, log);
+    if (stopFlag) { status('Analyse arrêtée. Rien n\'est créé.'); return; }
     log(Object.keys(GROUPS).length + ' groupe(s) lus dans GesPlanning');
     ITEMS.forEach((it) => {
       if (it.err) return;
@@ -361,6 +365,11 @@
     const roomCache = {}; busyRooms = []; let warned = false;
     let k = 0;
     for (const it of ok) {
+      if (stopFlag) {
+        ok.filter((x) => !x.err && !x.rooms).forEach((x) => { x.err = 'non analysé (arrêté)'; });
+        log('Analyse arrêtée : les lignes restantes ne sont pas vérifiées', 1);
+        break;
+      }
       status('Analyse ' + (++k) + ' / ' + ok.length + '...');
       try { const h = await busy(it.gid, it.start, it.end); if (h.length) { it.err = 'groupe déjà occupé : ' + h.slice(0, 2).join(', '); continue; } }
       catch (e) { it.warn = 'contrôle des réservations impossible (' + e.message + ')'; }
@@ -377,7 +386,7 @@
     }
     draw();
     const n = ITEMS.filter((x) => !x.err).length;
-    status(n + ' partiel(s) prêt(s), ' + (ITEMS.length - n) + ' à revoir. Rien n\'est encore créé.');
+    status((stopFlag ? 'Arrêté. ' : '') + n + ' partiel(s) prêt(s), ' + (ITEMS.length - n) + ' à revoir. Rien n\'est encore créé.');
   }
   function draw() {
     const fr = (iso) => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '?';
@@ -395,11 +404,13 @@
       }).join('') + '</tbody></table>';
   }
   async function create() {
+    stopFlag = false;
     const sel = [...panel.querySelectorAll('[data-i]:checked')].map((c) => ITEMS[+c.dataset.i]).filter((it) => it && !it.err && !it.done && it.rooms);
     if (!sel.length) throw new Error('rien à créer : lance d\'abord « Analyser »');
     if (!confirm('Créer ' + sel.length + ' partiel(s) dans GesPlanning ?')) return;
     let ok = 0;
     for (const it of sel) {
+      if (stopFlag) { log('Création arrêtée : ' + (sel.length - ok) + ' ligne(s) non créée(s)', 1); break; }
       status('Création ' + (ok + 1) + ' / ' + sel.length + '...');
       const resa = { reservation_type: 4, state: 'PUBLISHED', is_async: false, student_group_modality_id: 1, reservation_user_infos: [], start_date: it.start, end_date: it.end,
         is_electronic_signature: false, rooms: it.rooms.map((r) => r.id), other_teachers: [], teacher_prestations: [], title: titleOf(it), student_group_id: it.gid };
@@ -411,7 +422,7 @@
       } catch (e) { it.err = 'échec : ' + e.message; log(titleOf(it) + ' : ' + e.message, 1); }
       draw(); await sleep(300);
     }
-    status(ok + ' partiel(s) créé(s) sur ' + sel.length + '. Recharge le planning pour les voir.');
+    status((stopFlag ? 'Arrêté. ' : '') + ok + ' partiel(s) créé(s) sur ' + sel.length + '. Recharge le planning pour les voir.');
   }
 
   GX.onOpen(ui);
