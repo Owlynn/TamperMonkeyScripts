@@ -109,10 +109,17 @@
   let busy = false, stopFlag = false;
   const HEAD = ['École', 'Promotion', 'Classe', 'Matière', 'Nb étudiants', 'Nb colonnes CC', 'Détail notes saisies',
     'CC sans note', 'Statut'];
-  const SKEY = 'gesx_state_' + SID;
+  // Une sauvegarde par annee + semestre (changer de semestre n'efface plus l'autre) et la derniere selection
+  const SKEY0 = 'gesx_state_' + SID;
+  const LKEY = 'gesx_last_' + SID;
   let state = null;
-  const loadState = () => { try { return JSON.parse(ss.get(SKEY) || 'null'); } catch (e) { return null; } };
-  const saveState = () => { if (state) ss.set(SKEY, JSON.stringify(state)); };
+  const keyOf = (annee, sem) => SKEY0 + '_' + annee + '_S' + sem;
+  const loadState = (annee, sem) => { try { return JSON.parse(ss.get(keyOf(annee, sem)) || 'null'); } catch (e) { return null; } };
+  const saveState = () => {
+    if (!state) return;
+    ss.set(keyOf(state.params.annee, state.params.sem), JSON.stringify(state));
+    ss.set(LKEY, JSON.stringify(state.params));
+  };
   const dataAll = () => state ? Object.keys(state.res).reduce((a, k) => a.concat(state.res[k]), []) : [];
   const nbDone = st => Object.keys(st.done).filter(k => k.indexOf('C|') === 0).length;
   // Memoire des promotions sans classe, par annee + semestre (independante de la sauvegarde de progression)
@@ -341,15 +348,17 @@
     const todo = ECOLES.filter((e, i) => checks()[i].checked);
     if (!todo.length) { say('Aucune école cochée.'); return; }
     const params = { annee: annee, sem: sem, fp: inPromo.value.trim(), fc: inClasse.value.trim(), ecoles: todo.map(e => e[0]) };
-    const old = loadState();
-    if (old && old.params && old.params.annee === annee && old.params.sem === sem) {
+    const old = loadState(annee, sem);
+    if (old && old.params) {
       state = old;
       state.params = params;
       state.part = state.part || {};
-      log('Reprise : ' + nbDone(state) + ' classe(s) déjà faite(s)');
+      state.lp = state.lp || {};
+      state.lc = state.lc || {};
+      log('Reprise : ' + nbDone(state) + ' classe(s) et '
+        + Object.keys(state.done).filter(k => k.indexOf('S|') === 0).length + ' école(s) déjà faite(s)');
     } else {
-      if (old) log('Autre année ou semestre que la sauvegarde : nouveau départ');
-      state = { params: params, done: {}, res: {}, part: {}, running: true, tries: 0 };
+      state = { params: params, done: {}, res: {}, part: {}, lp: {}, lc: {}, running: true, tries: 0 };
     }
     let fails = 0;
     state.running = true;
@@ -360,15 +369,21 @@
     const res = [];
     for (const e of todo) {
       if (stopFlag) { res.push(e[0] + ' : non traitée (arrêt)'); continue; }
-      if (state.done['S|' + e[0]]) { res.push(e[0] + ' : déjà traitée (sauvegarde)'); continue; }
+      if (state.done['S|' + e[0]]) { res.push(e[0] + ' : déjà traitée (sauvegarde)'); log(e[0] + ' : déjà traitée (sauvegarde)'); continue; }
       let nbCl = 0, nbMat = 0, nbPb = 0, nbErr = 0;
       try {
-        say(e[0] + ' : lecture des promotions...');
-        await selectIn(topCombo('Année Scolaire'), annee, 'Année Scolaire');
-        await selectIn(topCombo('Ecole'), e[0], 'Ecole');
-        await sleep(1500);
-        let promos = await listOptions(topCombo('Promotion'), 'Promotion');
-        if (!promos.length) throw new Error('liste des promotions vide');
+        // la liste des promotions est gardée dans la sauvegarde : pas de relecture à la reprise
+        let promos = state.lp[e[0]];
+        if (!promos) {
+          say(e[0] + ' : lecture des promotions...');
+          await selectIn(topCombo('Année Scolaire'), annee, 'Année Scolaire');
+          await selectIn(topCombo('Ecole'), e[0], 'Ecole');
+          await sleep(1500);
+          promos = await listOptions(topCombo('Promotion'), 'Promotion');
+          if (!promos.length) throw new Error('liste des promotions vide');
+          state.lp[e[0]] = promos;
+          saveState();
+        }
         if (fp) promos = promos.filter(p => flat(p).includes(fp));
         log(e[0] + ' : ' + promos.length + ' promotion(s)');
         for (const promo of promos) {
@@ -384,11 +399,16 @@
             continue;
           }
           try {
-            say(e[0] + ' / ' + promo + ' : lecture des classes...');
-            await setFilters(e[0], promo, sem, annee);
-            await sleep(700);
-            let classes = await listOptions(topCombo('Classe / Groupe'), 'Classe / Groupe');
-            const vide = !classes.length;
+            const lck = e[0] + '|' + promo;
+            let classes = state.lc[lck], vide = false;
+            if (!classes) {
+              say(e[0] + ' / ' + promo + ' : lecture des classes...');
+              await setFilters(e[0], promo, sem, annee);
+              await sleep(700);
+              classes = await listOptions(topCombo('Classe / Groupe'), 'Classe / Groupe');
+              vide = !classes.length;
+              if (!vide) { state.lc[lck] = classes; saveState(); }
+            }
             if (fc) classes = classes.filter(c => flat(c).includes(fc));
             log(promo + ' : ' + classes.length + ' classe(s)');
             if (!classes.length) {
@@ -469,7 +489,7 @@
     if (a === 'run') run();
     if (a === 'reset') {
       if (busy) { say('Arrête d\'abord (Stop), puis Recommencer.'); return; }
-      state = null; ss.set(SKEY, '');
+      state = null; ss.set(keyOf(inAn.value.trim(), selSem.value), '');
       log('Sauvegarde effacée : le prochain lancement repart du début (la mémoire des promotions sans classe est conservée)');
       say('Sauvegarde effacée.');
     }
@@ -480,17 +500,34 @@
     if (a === 'clear') { logLines = []; ss.set('gesx_log_' + SID, '[]'); logBox.textContent = ''; }
   });
   // Reprise automatique apres rechargement de la page ou reconnexion
-  const st0 = loadState();
+  // ancienne sauvegarde unique -> sauvegarde par annee + semestre
+  try {
+    const leg = JSON.parse(ss.get(SKEY0) || 'null');
+    if (leg && leg.params && !ss.get(keyOf(leg.params.annee, leg.params.sem))) {
+      ss.set(keyOf(leg.params.annee, leg.params.sem), JSON.stringify(leg));
+      ss.set(LKEY, JSON.stringify(leg.params));
+    }
+    if (leg) ss.set(SKEY0, '');
+  } catch (e) {}
+  let last = null;
+  try { last = JSON.parse(ss.get(LKEY) || 'null'); } catch (e) {}
+  if (last && last.annee) {
+    inAn.value = last.annee; selSem.value = last.sem;
+    inPromo.value = last.fp || ''; inClasse.value = last.fc || '';
+    checks().forEach((c, i) => { c.checked = (last.ecoles || []).indexOf(ECOLES[i][0]) >= 0; });
+  }
+  const st0 = last && last.annee ? loadState(last.annee, last.sem) : null;
   const nEmp = Object.keys(empties).length;
   if (nEmp) log('Mémoire : ' + nEmp + ' promotion(s) sans classe connue(s)');
   if (st0) {
-    log('Sauvegarde trouvée : ' + nbDone(st0) + ' classe(s) faite(s)' + (st0.running ? ' (traitement interrompu)' : ''));
+    log('Sauvegarde trouvée : ' + nbDone(st0) + ' classe(s) faite(s), '
+      + Object.keys(st0.done).filter(k => k.indexOf('S|') === 0).length + ' école(s) terminée(s)' + (st0.running ? ' (traitement interrompu)' : ''));
     if (st0.running && (st0.tries || 0) < 5) {
       inAn.value = st0.params.annee; selSem.value = st0.params.sem;
       inPromo.value = st0.params.fp; inClasse.value = st0.params.fc;
       checks().forEach((c, i) => { c.checked = st0.params.ecoles.indexOf(ECOLES[i][0]) >= 0; });
       st0.tries = (st0.tries || 0) + 1;
-      ss.set(SKEY, JSON.stringify(st0));
+      ss.set(keyOf(st0.params.annee, st0.params.sem), JSON.stringify(st0));
       log('Reprise automatique (essai ' + st0.tries + '/5), attente de la barre du haut...');
       (async () => {
         const ok = await waitFor(() => topCombo('Année Scolaire'), 300000);
