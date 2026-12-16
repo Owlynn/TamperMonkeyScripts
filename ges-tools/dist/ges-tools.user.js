@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.6
+// @version     2.0.7
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -299,11 +299,11 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
   // Une sauvegarde par annee + semestre (changer de semestre n'efface plus l'autre) et la derniere selection
   const SKEY0 = 'gesx_state_' + SID;
   const LKEY = 'gesx_last_' + SID;
-  let state = null;
+  let state = null, dead = false, autoCancel = false;
   const keyOf = (annee, sem) => SKEY0 + '_' + annee + '_S' + sem;
   const loadState = (annee, sem) => { try { return JSON.parse(ss.get(keyOf(annee, sem)) || 'null'); } catch (e) { return null; } };
   const saveState = () => {
-    if (!state) return;
+    if (!state || dead) return;
     ss.set(keyOf(state.params.annee, state.params.sem), JSON.stringify(state));
     ss.set(LKEY, JSON.stringify(state.params));
   };
@@ -624,7 +624,8 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
                   if (!topCombo('Année Scolaire')) {
                     say('Session perdue ? Reconnecte-toi, la reprise est automatique.');
                     log('Barre du haut absente, attente de la reconnexion (10 min max)', true);
-                    if (!await waitFor(() => topCombo('Année Scolaire'), 600000)) throw new Error('reconnexion non détectée');
+                    if (!await waitFor(() => stopFlag || topCombo('Année Scolaire'), 600000)) throw new Error('reconnexion non détectée');
+                    if (stopFlag) throw new Error('arrêt demandé');
                     await sleep(3000);
                   }
                   s2 = await collectClasse(e[0], promo, cls, sem, annee, ck);
@@ -670,6 +671,7 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
       log(res[res.length - 1]);
       say(res.join('\n'));
     }
+    if (dead) { busy = false; return; }
     state.running = false;
     saveState();
     const r = (stopFlag ? 'Arrêté, progression sauvegardée (Lancer / reprendre pour continuer).' : 'Terminé') + ' (' + annee + ', semestre ' + sem + ').\n' + res.join('\n');
@@ -683,12 +685,23 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
     const a = e.target.getAttribute && e.target.getAttribute('data-a');
     if (a === 'run') run();
     if (a === 'reset') {
-      if (busy) { say('Arrête d\'abord (Stop), puis Recommencer.'); return; }
-      state = null; ss.set(keyOf(inAn.value.trim(), selSem.value), '');
+      // marche aussi quand un traitement ou une reprise automatique tourne : on efface, on fige l'ancien traitement, on recharge
+      dead = true; stopFlag = true; autoCancel = true;
+      ss.set(keyOf(inAn.value.trim(), selSem.value), '');
+      try { const l = JSON.parse(ss.get(LKEY) || 'null'); if (l && l.annee) ss.set(keyOf(l.annee, l.sem), ''); } catch (err) {}
       log('Sauvegarde effacée : le prochain lancement repart du début (la mémoire des promotions sans classe est conservée)');
-      say('Sauvegarde effacée.');
+      if (busy) { say('Sauvegarde effacée, rechargement de la page...'); setTimeout(() => location.reload(), 600); }
+      else { state = null; dead = false; stopFlag = false; say('Sauvegarde effacée.'); }
     }
-    if (a === 'stop') { stopFlag = true; say('Arrêt demandé, le CSV partiel sera généré...'); log('Arrêt demandé'); }
+    if (a === 'stop') {
+      stopFlag = true; autoCancel = true;
+      if (busy) { say('Arrêt demandé, le CSV partiel sera généré...'); log('Arrêt demandé'); }
+      else {
+        const cur = loadState(inAn.value.trim(), selSem.value);
+        if (cur) { cur.running = false; ss.set(keyOf(cur.params.annee, cur.params.sem), JSON.stringify(cur)); }
+        say('Reprise automatique annulée.'); log('Reprise automatique annulée');
+      }
+    }
     if (a === 'forget') { empties = {}; saveEmpties(); log('Mémoire des promotions sans classe effacée'); say('Mémoire des vides effacée.'); }
     if (a === 'csv') downloadCsv(inAn.value.trim(), selSem.value);
     if (a === 'copy') navigator.clipboard.writeText(logLines.join('\n')).then(() => say('Log copié'));
@@ -725,9 +738,11 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
       ss.set(keyOf(st0.params.annee, st0.params.sem), JSON.stringify(st0));
       log('Reprise automatique (essai ' + st0.tries + '/5), attente de la barre du haut...');
       (async () => {
-        const ok = await waitFor(() => topCombo('Année Scolaire'), 300000);
+        const ok = await waitFor(() => autoCancel || topCombo('Année Scolaire'), 300000);
+        if (autoCancel) return;
         if (!ok) { log('Barre du haut introuvable : reconnecte-toi puis clique sur Lancer / reprendre', true); return; }
         await sleep(3000);
+        if (autoCancel) return;
         run(true);
       })();
     }
