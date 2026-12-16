@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.3
+// @version     2.0.4
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -16,7 +16,7 @@
 // @run-at      document-start
 // @grant       none
 // ==/UserScript==
-// Fichier généré par build.js le 2026-12-15 : modifier les fichiers de modules/ et core/, pas celui-ci.
+// Fichier généré par build.js le 2026-12-16 : modifier les fichiers de modules/ et core/, pas celui-ci.
 (function () {
 'use strict';
 const GX_CSS = "/* Design commun de tous les modules GES Tools.\n   Tout vit dans un Shadow DOM : la page ne déteint pas sur ces styles, et ces styles ne touchent pas la page. */\n:host {\n  all: initial;\n  --gx-accent: #6b4fbb;\n  --gx-accent-dark: #563d9e;\n  --gx-accent-soft: #f1edfb;\n  --gx-ink: #1f1d2b;\n  --gx-muted: #6e6a7c;\n  --gx-line: #e6e2ef;\n  --gx-bg: #ffffff;\n  --gx-bg-soft: #f8f7fb;\n  --gx-ok: #1a7f37;\n  --gx-warn: #b26b00;\n  --gx-err: #c0392b;\n  --gx-radius: 12px;\n  --gx-font: system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif;\n  --gx-mono: ui-monospace, \"Cascadia Mono\", Consolas, monospace;\n}\n* { box-sizing: border-box; }\n\n/* ---------- Bouton flottant + menu ---------- */\n.gx-fab {\n  position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;\n  width: 46px; height: 46px; border-radius: 50%; border: 0; cursor: pointer;\n  background: var(--gx-accent); color: #fff; font: 700 12px/1 var(--gx-font); letter-spacing: .03em;\n  box-shadow: 0 4px 14px rgba(40, 20, 90, .35); transition: transform .15s, background .15s;\n}\n.gx-fab:hover { background: var(--gx-accent-dark); transform: scale(1.05); }\n.gx-fab .gx-badge {\n  position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 5px;\n  border-radius: 9px; background: #fff; color: var(--gx-accent); font: 700 11px/18px var(--gx-font);\n  box-shadow: 0 1px 4px rgba(0,0,0,.25);\n}\n.gx-menu {\n  position: fixed; right: 16px; bottom: 72px; z-index: 2147483647; width: 300px; max-height: 70vh; overflow: auto;\n  background: var(--gx-bg); color: var(--gx-ink); font: 13px/1.4 var(--gx-font);\n  border: 1px solid var(--gx-line); border-radius: var(--gx-radius); box-shadow: 0 10px 30px rgba(30, 20, 60, .22);\n  padding: 6px;\n}\n.gx-menu[hidden] { display: none; }\n.gx-menu-title { padding: 8px 10px 4px; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--gx-muted); }\n.gx-item {\n  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;\n  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;\n}\n.gx-item:hover { background: var(--gx-accent-soft); }\n.gx-item .gx-dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--gx-line); }\n.gx-item.is-open .gx-dot { background: var(--gx-ok); }\n.gx-item b { display: block; font-weight: 600; }\n.gx-item small { display: block; color: var(--gx-muted); font-size: 12px; }\n\n/* ---------- Zone des fenêtres ---------- */\n.gx-dock {\n  position: fixed; right: 16px; bottom: 72px; z-index: 2147483646; max-width: calc(100vw - 32px);\n  display: flex; flex-direction: row-reverse; flex-wrap: wrap-reverse; align-items: flex-end; gap: 12px;\n  pointer-events: none;\n}\n.gx-overlay {\n  position: fixed; inset: 0; z-index: 2147483646; display: flex; justify-content: center; align-items: flex-start;\n  padding-top: 4vh; pointer-events: none;\n}\n.gx-overlay[hidden] { display: none; }\n\n/* ---------- Fenêtre ---------- */\n.gx-panel {\n  pointer-events: auto; width: 400px; max-height: calc(100vh - 100px); display: flex; flex-direction: column;\n  background: var(--gx-bg); color: var(--gx-ink); font: 13px/1.45 var(--gx-font);\n  border: 1px solid var(--gx-line); border-radius: var(--gx-radius); box-shadow: 0 10px 30px rgba(30, 20, 60, .22);\n  overflow: hidden;\n}\n.gx-panel[hidden] { display: none; }\n.gx-panel.is-wide { width: min(1100px, 96vw); max-height: 92vh; }\n.gx-head {\n  flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px;\n  background: var(--gx-accent); color: #fff;\n}\n.gx-head .gx-group { font-size: 11px; font-weight: 600; opacity: .75; text-transform: uppercase; letter-spacing: .05em; }\n.gx-head .gx-title { flex: 1; font-weight: 700; font-size: 13.5px; }\n.gx-icon {\n  width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: #fff;\n  font: 600 15px/24px var(--gx-font); cursor: pointer; text-align: center; padding: 0;\n}\n.gx-icon:hover { background: rgba(255,255,255,.18); }\n.gx-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }\n.gx-panel.is-min .gx-body { display: none; }\n\n/* ---------- Blocs ---------- */\n.gx-section { padding: 10px 12px; border-bottom: 1px solid var(--gx-line); display: grid; gap: 8px; }\n.gx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }\n.gx-field { display: grid; gap: 3px; font-size: 12px; color: var(--gx-muted); font-weight: 600; }\n.gx-field > * { font-weight: 400; }\n.gx-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }\n.gx-hint { color: var(--gx-muted); font-size: 12px; }\n.gx-grow { flex: 1; min-width: 0; }\n.gx-pad { padding: 0 12px; overflow: auto; }\n.gx-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\ninput[type=\"text\"], input[type=\"number\"], input[type=\"date\"], input:not([type]), select, textarea {\n  font: 13px var(--gx-font); color: var(--gx-ink); background: #fff;\n  border: 1px solid #cfcadb; border-radius: 7px; padding: 5px 8px; outline: none; max-width: 100%;\n}\ninput:focus, select:focus, textarea:focus { border-color: var(--gx-accent); box-shadow: 0 0 0 3px var(--gx-accent-soft); }\ntextarea { width: 100%; resize: vertical; }\ntextarea.gx-code, input.gx-code { font: 12px var(--gx-mono); }\ninput.gx-full { width: 100%; }\ninput[type=\"checkbox\"] { accent-color: var(--gx-accent); width: 15px; height: 15px; margin: 0; vertical-align: -2px; }\ninput[type=\"file\"] { font: 12px var(--gx-font); }\nlabel { cursor: pointer; }\n.gx-check { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--gx-ink); }\n.gx-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }\ndetails summary { cursor: pointer; font-weight: 600; color: var(--gx-accent); }\n\n/* ---------- État + journal ---------- */\n.gx-status {\n  padding: 8px 12px; background: var(--gx-accent-soft); border-left: 3px solid var(--gx-accent);\n  font-weight: 600; font-size: 12.5px; white-space: pre-wrap; user-select: text; max-height: 120px; overflow: auto;\n}\n.gx-status:empty { display: none; }\n.gx-log {\n  height: 180px; overflow: auto; padding: 8px 12px; background: var(--gx-bg-soft); margin: 0;\n  font: 11.5px/1.5 var(--gx-mono); color: #3a3648; white-space: pre-wrap; user-select: text;\n}\n.gx-log.is-short { height: auto; max-height: 150px; }\n.gx-log.is-short:empty { display: none; }\n.gx-log .is-err, .gx-err { color: var(--gx-err); }\n.gx-log .is-warn, .gx-warn { color: var(--gx-warn); }\n.gx-ok { color: var(--gx-ok); }\n\n/* ---------- Boutons ---------- */\n.gx-actions { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--gx-line); background: #fff; }\n.gx-btn {\n  padding: 6px 11px; border-radius: 7px; border: 1px solid #cfcadb; background: #fff; color: var(--gx-ink);\n  font: 600 12.5px var(--gx-font); cursor: pointer; transition: background .12s, border-color .12s;\n}\n.gx-btn:hover { background: var(--gx-bg-soft); border-color: #b9b2cc; }\n.gx-btn:disabled { opacity: .5; cursor: default; }\n.gx-btn.is-primary { background: var(--gx-accent); border-color: var(--gx-accent); color: #fff; }\n.gx-btn.is-primary:hover { background: var(--gx-accent-dark); }\n.gx-btn.is-success { background: var(--gx-ok); border-color: var(--gx-ok); color: #fff; }\n.gx-btn.is-ghost { border-color: transparent; color: var(--gx-muted); padding: 6px 6px; }\n.gx-spacer { flex: 1; }\n\n/* ---------- Tableaux ---------- */\n.gx-table { border-collapse: collapse; width: 100%; font-size: 12px; }\n.gx-table th { position: sticky; top: 0; background: var(--gx-bg-soft); text-align: left; font-weight: 600; color: var(--gx-muted); }\n.gx-table th, .gx-table td { padding: 5px 7px; border-bottom: 1px solid var(--gx-line); vertical-align: top; }\n.gx-table tr.is-err td { color: var(--gx-err); }\n.gx-table tr.is-done td { color: var(--gx-ok); }\n.gx-table .gx-sub { color: var(--gx-muted); }\n\n/* ---------- Notification ---------- */\n.gx-toast {\n  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2147483647;\n  max-width: 480px; padding: 9px 14px; border-radius: 9px; background: var(--gx-ink); color: #fff;\n  font: 13px/1.4 var(--gx-font); box-shadow: 0 6px 20px rgba(0,0,0,.3);\n}\n.gx-toast.is-err { background: var(--gx-err); }\n";
@@ -270,6 +270,7 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
     + '<button class="gx-btn is-primary" data-a="run">Lancer / reprendre</button>'
     + '<button class="gx-btn" data-a="stop">Stop</button>'
     + '<button class="gx-btn" data-a="reset">Recommencer</button>'
+    + '<button class="gx-btn" data-a="forget" title="Oublie les promotions sans classe mémorisées">Oublier les vides</button>'
     + '<button class="gx-btn" data-a="csv">Télécharger CSV</button>'
     + '<span class="gx-spacer"></span>'
     + '<button class="gx-btn is-ghost" data-a="copy">Copier le log</button>'
@@ -301,6 +302,16 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
   const saveState = () => { if (state) ss.set(SKEY, JSON.stringify(state)); };
   const dataAll = () => state ? Object.keys(state.res).reduce((a, k) => a.concat(state.res[k]), []) : [];
   const nbDone = st => Object.keys(st.done).filter(k => k.indexOf('C|') === 0).length;
+  // Memoire des promotions sans classe, par annee + semestre (independante de la sauvegarde de progression)
+  const EKEY = 'gesx_empty_' + SID;
+  let empties = {};
+  try { empties = JSON.parse(ss.get(EKEY) || '{}') || {}; } catch (e) {}
+  const saveEmpties = () => ss.set(EKEY, JSON.stringify(empties));
+  const ekey = (annee, sem, ecole, promo) => [annee, sem, ecole, promo].join('|');
+  const partRows = ck => {
+    const p = (state && state.part && state.part[ck]) || {};
+    return Object.keys(p).sort((a, b) => parseInt(a, 10) - parseInt(b, 10)).map(k => p[k]);
+  };
 
   const topCombo = cap => {
     const c = [...document.querySelectorAll('div')].find(d => !d.children.length && d.textContent.trim() === cap && visible(d));
@@ -430,8 +441,9 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
     await sleep(800);
   }
 
-  async function collectClasse(ecole, promo, cls, sem, annee) {
+  async function collectClasse(ecole, promo, cls, sem, annee, ck) {
     const out = [];
+    const part = (state.part[ck] = state.part[ck] || {});
     await setFilters(ecole, promo, sem, annee);
     await selectIn(topCombo('Classe / Groupe'), cls, 'Classe / Groupe');
 
@@ -452,9 +464,11 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
       return { mat: 0, pb: 0, out: out, complete: true };
     }
     const names = matRows(panel).map(matName);
-    let pb = 0;
+    let pb = 0, errs = 0;
     for (let k = 0; k < names.length; k++) {
       if (stopFlag) break;
+      const pkey = k + '|' + names[k];
+      if (part[pkey]) { out.push(part[pkey]); if (part[pkey][8] !== 'OK') pb++; continue; }
       say(ecole + ' / ' + promo + ' / ' + cls + ' : matière ' + (k + 1) + '/' + names.length + ' ' + names[k]);
       try {
         const p2x = matPanel();
@@ -476,16 +490,18 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
         if (s !== 'OK') { pb++; log('  ' + cls + ' / ' + names[k] + ' : ' + s); }
         const detail = r.cc.map(c => c.label + ' ' + c.f + '/' + r.n).concat(['Exam ' + r.ex + '/' + r.n]).join(' | ');
         const vides = r.cc.length ? r.cc.filter(c => c.f === 0).map(c => c.label).join(' | ') : 'aucune colonne CC';
-        out.push([ecole, promo, cls, names[k], r.n, r.cc.length, detail, vides, s]);
+        const nrow = [ecole, promo, cls, names[k], r.n, r.cc.length, detail, vides, s];
+        out.push(nrow); part[pkey] = nrow; saveState();
       } catch (err) {
-        pb++;
+        if (!topCombo('Année Scolaire')) throw err;
+        pb++; errs++;
         out.push([ecole, promo, cls, names[k], '', '', '', '', 'ERREUR : ' + err.message]);
         log(cls + ' / ' + names[k] + ' : ' + err.message, true);
         console.log('Geschool notes, erreur', ecole, promo, cls, names[k], err);
       }
     }
     log(ecole + ' / ' + promo + ' / ' + cls + ' : ' + names.length + ' matières, ' + pb + ' à signaler');
-    return { mat: names.length, pb: pb, out: out, complete: !stopFlag };
+    return { mat: names.length, pb: pb, out: out, complete: !stopFlag && !errs };
   }
 
   const esc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
@@ -513,13 +529,16 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
     if (!todo.length) { say('Aucune école cochée.'); return; }
     const params = { annee: annee, sem: sem, fp: inPromo.value.trim(), fc: inClasse.value.trim(), ecoles: todo.map(e => e[0]) };
     const old = loadState();
-    if (old && JSON.stringify(old.params) === JSON.stringify(params)) {
+    if (old && old.params && old.params.annee === annee && old.params.sem === sem) {
       state = old;
+      state.params = params;
+      state.part = state.part || {};
       log('Reprise : ' + nbDone(state) + ' classe(s) déjà faite(s)');
     } else {
-      if (old) log('Paramètres différents de la sauvegarde : nouveau départ');
-      state = { params: params, done: {}, res: {}, running: true, tries: 0 };
+      if (old) log('Autre année ou semestre que la sauvegarde : nouveau départ');
+      state = { params: params, done: {}, res: {}, part: {}, running: true, tries: 0 };
     }
+    let fails = 0;
     state.running = true;
     if (!auto) state.tries = 0;
     saveState();
@@ -543,16 +562,26 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
           if (stopFlag) break;
           const pk = 'P|' + e[0] + '|' + promo;
           if (state.done[pk]) { log(promo + ' : déjà faite (sauvegarde)'); continue; }
+          const ek = ekey(annee, sem, e[0], promo);
+          if (empties[ek]) {
+            const rk = 'E|' + e[0] + '|' + promo;
+            if (!state.res[rk]) state.res[rk] = [[e[0], promo, '', '', '', '', '', '', 'Aucune classe (mémorisé)']];
+            state.done[pk] = 1; saveState();
+            log(promo + ' : aucune classe (mémorisé), ignorée');
+            continue;
+          }
           try {
             say(e[0] + ' / ' + promo + ' : lecture des classes...');
             await setFilters(e[0], promo, sem, annee);
             await sleep(700);
             let classes = await listOptions(topCombo('Classe / Groupe'), 'Classe / Groupe');
+            const vide = !classes.length;
             if (fc) classes = classes.filter(c => flat(c).includes(fc));
             log(promo + ' : ' + classes.length + ' classe(s)');
             if (!classes.length) {
-              state.res['E|' + e[0] + '|' + promo] = [[e[0], promo, '', '', '', '', '', '', 'Aucune classe']];
-              state.done[pk] = 1;
+              if (vide) { empties[ek] = 1; saveEmpties(); log(promo + ' : aucune classe, mémorisé pour ' + annee + ' S' + sem); }
+              state.res['E|' + e[0] + '|' + promo] = [[e[0], promo, '', '', '', '', '', '', vide ? 'Aucune classe' : 'Aucune classe ne correspond au filtre']];
+              if (!fc) state.done[pk] = 1;
               saveState();
               continue;
             }
@@ -561,22 +590,39 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
               if (stopFlag) { allOk = false; break; }
               const ck = 'C|' + e[0] + '|' + promo + '|' + cls;
               if (state.done[ck]) { continue; }
-              try {
-                const s2 = await collectClasse(e[0], promo, cls, sem, annee);
+              let s2 = null, lastErr = null;
+              for (let a = 0; a < 3 && !s2 && !stopFlag; a++) {
+                try {
+                  if (!topCombo('Année Scolaire')) {
+                    say('Session perdue ? Reconnecte-toi, la reprise est automatique.');
+                    log('Barre du haut absente, attente de la reconnexion (10 min max)', true);
+                    if (!await waitFor(() => topCombo('Année Scolaire'), 600000)) throw new Error('reconnexion non détectée');
+                    await sleep(3000);
+                  }
+                  s2 = await collectClasse(e[0], promo, cls, sem, annee, ck);
+                } catch (err) {
+                  lastErr = err;
+                  log(promo + ' / ' + cls + ' : ' + err.message + ' (essai ' + (a + 1) + '/3)', true);
+                  console.log('Geschool notes, erreur classe', e[0], promo, cls, err);
+                  await sleep(2000);
+                }
+              }
+              if (s2) {
                 state.res[ck] = s2.out;
-                if (s2.complete) { state.done[ck] = 1; state.tries = 0; } else { allOk = false; }
+                if (s2.complete) { state.done[ck] = 1; delete state.part[ck]; state.tries = 0; fails = 0; } else { allOk = false; }
                 saveState();
                 nbCl++; nbMat += s2.mat; nbPb += s2.pb;
-              } catch (err) {
+              } else {
                 allOk = false;
-                nbErr++;
-                state.res[ck] = [[e[0], promo, cls, '', '', '', '', '', 'ERREUR classe : ' + err.message]];
-                saveState();
-                log(promo + ' / ' + cls + ' : ' + err.message, true);
-                console.log('Geschool notes, erreur classe', e[0], promo, cls, err);
+                if (!stopFlag) {
+                  nbErr++;
+                  state.res[ck] = partRows(ck).concat([[e[0], promo, cls, '', '', '', '', '', 'ERREUR classe : ' + lastErr.message]]);
+                  saveState();
+                  if (++fails >= 3) { stopFlag = true; log('3 classes en échec de suite : arrêt, progression sauvegardée', true); }
+                }
               }
             }
-            if (allOk) { state.done[pk] = 1; saveState(); }
+            if (allOk && !fc) { state.done[pk] = 1; saveState(); }
           } catch (err) {
             nbErr++;
             state.res['E|' + e[0] + '|' + promo] = [[e[0], promo, '', '', '', '', '', '', 'ERREUR promotion : ' + err.message]];
@@ -585,7 +631,7 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
             console.log('Geschool notes, erreur promotion', e[0], promo, err);
           }
         }
-        if (!stopFlag && promos.every(p => state.done['P|' + e[0] + '|' + p])) { state.done['S|' + e[0]] = 1; saveState(); }
+        if (!stopFlag && !fp && promos.every(p => state.done['P|' + e[0] + '|' + p])) { state.done['S|' + e[0]] = 1; saveState(); }
         res.push(e[0] + ' : ' + nbCl + ' classes, ' + nbMat + ' matières, ' + nbPb + ' à signaler'
           + (nbErr ? ', ' + nbErr + ' erreurs' : ''));
       } catch (err) {
@@ -611,16 +657,19 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
     if (a === 'reset') {
       if (busy) { say('Arrête d\'abord (Stop), puis Recommencer.'); return; }
       state = null; ss.set(SKEY, '');
-      log('Sauvegarde effacée : le prochain lancement repart du début');
+      log('Sauvegarde effacée : le prochain lancement repart du début (la mémoire des promotions sans classe est conservée)');
       say('Sauvegarde effacée.');
     }
     if (a === 'stop') { stopFlag = true; say('Arrêt demandé, le CSV partiel sera généré...'); log('Arrêt demandé'); }
+    if (a === 'forget') { empties = {}; saveEmpties(); log('Mémoire des promotions sans classe effacée'); say('Mémoire des vides effacée.'); }
     if (a === 'csv') downloadCsv(inAn.value.trim(), selSem.value);
     if (a === 'copy') navigator.clipboard.writeText(logLines.join('\n')).then(() => say('Log copié'));
     if (a === 'clear') { logLines = []; ss.set('gesx_log_' + SID, '[]'); logBox.textContent = ''; }
   });
   // Reprise automatique apres rechargement de la page ou reconnexion
   const st0 = loadState();
+  const nEmp = Object.keys(empties).length;
+  if (nEmp) log('Mémoire : ' + nEmp + ' promotion(s) sans classe connue(s)');
   if (st0) {
     log('Sauvegarde trouvée : ' + nbDone(st0) + ' classe(s) faite(s)' + (st0.running ? ' (traitement interrompu)' : ''));
     if (st0.running && (st0.tries || 0) < 5) {
