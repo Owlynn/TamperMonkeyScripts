@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.5
+// @version     2.0.6
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -390,7 +390,7 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
   const matName = (row) => {
     const h = matHead();
     const id = h && h.getAttribute('x-col');
-    const cell = id && row.querySelector('.x-grid3-td-' + id);
+    const cell = id && (row.querySelector('.x-grid3-col-' + id) || row.querySelector('.x-grid3-td-' + id));
     return ((cell || row).textContent || '').replace(/\s+/g, ' ').trim();
   };
   const matCell = (row) => {
@@ -592,7 +592,15 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
               say(e[0] + ' / ' + promo + ' : lecture des classes...');
               await setFilters(e[0], promo, sem, annee);
               await sleep(700);
-              classes = await listOptions(topCombo('Classe / Groupe'), 'Classe / Groupe');
+              try {
+                classes = await listOptions(topCombo('Classe / Groupe'), 'Classe / Groupe');
+              } catch (err) {
+                // Une promotion sans classe laisse le menu « Classe / Groupe » verrouillé : c'est un vide, pas une erreur
+                if (!/reste verrouillé/.test(err.message) || !topCombo('Année Scolaire')) throw err;
+                const w = topCombo('Classe / Groupe');
+                if (w && await waitFor(() => !w.classList.contains('x-masked'), 7000)) classes = await listOptions(topCombo('Classe / Groupe'), 'Classe / Groupe');
+                else { classes = []; log(promo + ' : menu Classe / Groupe verrouillé, promotion sans classe'); }
+              }
               vide = !classes.length;
               if (!vide) { state.lc[lck] = classes; saveState(); }
             }
