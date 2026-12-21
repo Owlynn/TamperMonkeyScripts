@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.8
+// @version     2.0.9
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -1088,6 +1088,32 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   };
   const docRows = () => [...document.querySelectorAll('.x-grid3-row')].filter(visible);
 
+  // Écoute les réponses « getUserDocuments » de Geschool : la liste des documents de l'étudiant,
+  // plus fiable que la grille qui se remplit en différé.
+  const docReplies = [];
+  (function hookXhr() {
+    const P = XMLHttpRequest.prototype;
+    if (P.__gxDocHook) return;
+    P.__gxDocHook = true;
+    const send = P.send;
+    P.send = function (bodyTxt) {
+      if (typeof bodyTxt === 'string' && bodyTxt.includes('Application.getUserDocuments')) {
+        this.addEventListener('load', () => {
+          docReplies.push({ at: Date.now(), text: this.responseText || '' });
+          if (docReplies.length > 20) docReplies.shift();
+        });
+      }
+      return send.apply(this, arguments);
+    };
+  })();
+  const gwtText = t => t.replace(/\\x([0-9a-f]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\u([0-9a-f]{4})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)));
+  // Liste des documents reçue après t0 (ou null si rien reçu)
+  const docsSince = t0 => {
+    const r = docReplies.filter(x => x.at >= t0).pop();
+    return r ? norm(gwtText(r.text)) : null;
+  };
+
   async function closeDlg() {
     const d = findDlg();
     if (!d) return true;
@@ -1095,6 +1121,34 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
       || d.querySelector('.x-tool-close');
     if (b) fire(b, CLICK);
     return !!(await waitFor(() => !findDlg(), 3000));
+  }
+
+  // Fenêtre (ou panneau) « Documents » de l'étudiant, distincte de « Ajout document »
+  const findDocsWin = () => {
+    const h = [...document.querySelectorAll('.x-window-header, .x-panel-header')]
+      .find(e => visible(e) && /^documents?\b/.test(norm(e.textContent)) && !/ajout/.test(norm(e.textContent)));
+    return h && (h.closest('.x-window') || h.closest('.x-panel'));
+  };
+  async function closeDocs() {
+    const w = findDocsWin();
+    if (!w) return true;
+    const x = [...w.querySelectorAll('.x-tool-close')].find(visible)
+      || [...w.querySelectorAll('button')].find(b => ['fermer', 'annuler'].includes(norm(b.textContent)) && visible(b));
+    if (x) fire(x, CLICK);
+    return !!(await waitFor(() => !findDocsWin(), 3000));
+  }
+  // Remet tout à zéro avant l'étudiant suivant : fenêtres fermées, recherche vidée
+  async function reset() {
+    await closeDlg();
+    if (!await closeDocs()) log('Fenêtre Documents non fermée automatiquement', 'warn');
+    const si = searchBox();
+    if (si) {
+      typeIn(si, '');
+      si.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', keyCode: 27 }));
+      si.blur();
+    }
+    await waitFor(() => !getItems().length, 2000);
+    await sleep(400);
   }
 
   function putFile(dlg, file) {
@@ -1110,6 +1164,7 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   }
 
   async function runOne(e) {
+    await reset();
     const w = await studentOf(e);
     const stu = await openStudent(w);
     const who = stu.name + stu.warn;
@@ -1117,22 +1172,28 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     say('Ouverture des documents de ' + stu.name + '...');
     const tile = await waitFor(findDocsTile, 8000);
     if (!tile) throw new Error("tuile « Documents » introuvable");
+    const t0 = Date.now();
     fire(tile, CLICK, true);
     let add = await waitFor(findAjouter, 4000);
     if (!add) { fire(tile, ['mousedown', 'mouseup', 'click', 'dblclick'], true); add = await waitFor(findAjouter, 5000); }
 
     const cat = await waitFor(catFilter, 3000);
-    if (cat) {
-      await selectIn(cat, 'Scolarité', 'Catégorie (documents)');
-      await sleep(1200);
-    }
+    if (cat) await selectIn(cat, 'Scolarité', 'Catégorie (documents)');
     add = await waitFor(findAjouter, 5000);
     if (!add) throw new Error("« Ajouter » introuvable (Documents ne s'est pas ouvert ?)");
 
     if ($('dup').checked) {
-      await waitFor(() => docRows().length, 1500);
+      say('Contrôle des documents déjà présents...');
       const t = norm(e.title);
-      if (docRows().some(r => norm(r.textContent).includes(t))) return { dup: true, who };
+      const list = await waitFor(() => docsSince(t0), 10000);
+      await sleep(1000);
+      const inList = list !== null && (docsSince(t0) || '').includes(t);
+      const inGrid = docRows().some(r => norm(r.textContent).includes(t));
+      if (inList || inGrid) return { dup: true, who };
+      if (list === null && !docRows().length) {
+        if (!$('val').checked) log('Liste des documents non reçue : doublon non vérifié pour ' + who, 'warn');
+        else throw new Error('liste des documents non reçue, doublon impossible à vérifier : rien déposé');
+      }
     }
 
     fire(add, CLICK);
@@ -1205,18 +1266,18 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
         try {
           const r = await runOne(e);
           idx++;
-          if (r.dup) { dups++; log('Déjà présent : ' + e.file.name + ' (' + r.who + ')', 'warn'); continue; }
           if (r.manual) break;
-          done++;
-          log('Déposé : ' + e.file.name + ' → ' + r.who);
+          if (r.dup) { dups++; log('Déjà présent : ' + e.file.name + ' (' + r.who + ')', 'warn'); }
+          else { done++; log('Déposé : ' + e.file.name + ' → ' + r.who); }
           await sleep(800);
+          await reset();
         } catch (err) {
           if (!$('val').checked) throw err;
           skipped++;
           log('Ignoré : ' + e.file.name + ' : ' + err.message, 'err');
           idx++;
           if (!await closeDlg()) throw new Error('impossible de fermer la fenêtre « Ajout document », ferme-la à la main puis relance');
-          await sleep(500);
+          await reset();
         }
       }
       if ($('val').checked) say((stopFlag ? 'Arrêté. ' : 'Terminé. ') + done + ' déposé(s) sur ' + total + ', ' + dups + ' déjà présent(s), ' + skipped + ' ignoré(s).'
