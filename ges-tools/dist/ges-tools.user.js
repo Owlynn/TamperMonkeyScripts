@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.7
+// @version     2.0.8
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -16,7 +16,7 @@
 // @run-at      document-start
 // @grant       none
 // ==/UserScript==
-// Fichier généré par build.js le 2026-12-16 : modifier les fichiers de modules/ et core/, pas celui-ci.
+// Fichier généré par build.js le 2026-12-21 : modifier les fichiers de modules/ et core/, pas celui-ci.
 (function () {
 'use strict';
 const GX_CSS = "/* Design commun de tous les modules GES Tools.\n   Tout vit dans un Shadow DOM : la page ne déteint pas sur ces styles, et ces styles ne touchent pas la page. */\n:host {\n  all: initial;\n  --gx-accent: #6b4fbb;\n  --gx-accent-dark: #563d9e;\n  --gx-accent-soft: #f1edfb;\n  --gx-ink: #1f1d2b;\n  --gx-muted: #6e6a7c;\n  --gx-line: #e6e2ef;\n  --gx-bg: #ffffff;\n  --gx-bg-soft: #f8f7fb;\n  --gx-ok: #1a7f37;\n  --gx-warn: #b26b00;\n  --gx-err: #c0392b;\n  --gx-radius: 12px;\n  --gx-font: system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif;\n  --gx-mono: ui-monospace, \"Cascadia Mono\", Consolas, monospace;\n}\n* { box-sizing: border-box; }\n\n/* ---------- Bouton flottant + menu ---------- */\n.gx-fab {\n  position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;\n  width: 46px; height: 46px; border-radius: 50%; border: 0; cursor: pointer;\n  background: var(--gx-accent); color: #fff; font: 700 12px/1 var(--gx-font); letter-spacing: .03em;\n  box-shadow: 0 4px 14px rgba(40, 20, 90, .35); transition: transform .15s, background .15s;\n}\n.gx-fab:hover { background: var(--gx-accent-dark); transform: scale(1.05); }\n.gx-fab .gx-badge {\n  position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 5px;\n  border-radius: 9px; background: #fff; color: var(--gx-accent); font: 700 11px/18px var(--gx-font);\n  box-shadow: 0 1px 4px rgba(0,0,0,.25);\n}\n.gx-menu {\n  position: fixed; right: 16px; bottom: 72px; z-index: 2147483647; width: 300px; max-height: 70vh; overflow: auto;\n  background: var(--gx-bg); color: var(--gx-ink); font: 13px/1.4 var(--gx-font);\n  border: 1px solid var(--gx-line); border-radius: var(--gx-radius); box-shadow: 0 10px 30px rgba(30, 20, 60, .22);\n  padding: 6px;\n}\n.gx-menu[hidden] { display: none; }\n.gx-menu-title { padding: 8px 10px 4px; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--gx-muted); }\n.gx-item {\n  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;\n  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;\n}\n.gx-item:hover { background: var(--gx-accent-soft); }\n.gx-item .gx-dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--gx-line); }\n.gx-item.is-open .gx-dot { background: var(--gx-ok); }\n.gx-item b { display: block; font-weight: 600; }\n.gx-item small { display: block; color: var(--gx-muted); font-size: 12px; }\n\n/* ---------- Zone des fenêtres ---------- */\n.gx-dock {\n  position: fixed; right: 16px; bottom: 72px; z-index: 2147483646; max-width: calc(100vw - 32px);\n  display: flex; flex-direction: row-reverse; flex-wrap: wrap-reverse; align-items: flex-end; gap: 12px;\n  pointer-events: none;\n}\n.gx-overlay {\n  position: fixed; inset: 0; z-index: 2147483646; display: flex; justify-content: center; align-items: flex-start;\n  padding-top: 4vh; pointer-events: none;\n}\n.gx-overlay[hidden] { display: none; }\n\n/* ---------- Fenêtre ---------- */\n.gx-panel {\n  pointer-events: auto; width: 400px; max-height: calc(100vh - 100px); display: flex; flex-direction: column;\n  background: var(--gx-bg); color: var(--gx-ink); font: 13px/1.45 var(--gx-font);\n  border: 1px solid var(--gx-line); border-radius: var(--gx-radius); box-shadow: 0 10px 30px rgba(30, 20, 60, .22);\n  overflow: hidden;\n}\n.gx-panel[hidden] { display: none; }\n.gx-panel.is-wide { width: min(1100px, 96vw); max-height: 92vh; }\n.gx-head {\n  flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px;\n  background: var(--gx-accent); color: #fff;\n}\n.gx-head .gx-group { font-size: 11px; font-weight: 600; opacity: .75; text-transform: uppercase; letter-spacing: .05em; }\n.gx-head .gx-title { flex: 1; font-weight: 700; font-size: 13.5px; }\n.gx-icon {\n  width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: #fff;\n  font: 600 15px/24px var(--gx-font); cursor: pointer; text-align: center; padding: 0;\n}\n.gx-icon:hover { background: rgba(255,255,255,.18); }\n.gx-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }\n.gx-panel.is-min .gx-body { display: none; }\n\n/* ---------- Blocs ---------- */\n.gx-section { padding: 10px 12px; border-bottom: 1px solid var(--gx-line); display: grid; gap: 8px; }\n.gx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }\n.gx-field { display: grid; gap: 3px; font-size: 12px; color: var(--gx-muted); font-weight: 600; }\n.gx-field > * { font-weight: 400; }\n.gx-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }\n.gx-hint { color: var(--gx-muted); font-size: 12px; }\n.gx-grow { flex: 1; min-width: 0; }\n.gx-pad { padding: 0 12px; overflow: auto; }\n.gx-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\ninput[type=\"text\"], input[type=\"number\"], input[type=\"date\"], input:not([type]), select, textarea {\n  font: 13px var(--gx-font); color: var(--gx-ink); background: #fff;\n  border: 1px solid #cfcadb; border-radius: 7px; padding: 5px 8px; outline: none; max-width: 100%;\n}\ninput:focus, select:focus, textarea:focus { border-color: var(--gx-accent); box-shadow: 0 0 0 3px var(--gx-accent-soft); }\ntextarea { width: 100%; resize: vertical; }\ntextarea.gx-code, input.gx-code { font: 12px var(--gx-mono); }\ninput.gx-full { width: 100%; }\ninput[type=\"checkbox\"] { accent-color: var(--gx-accent); width: 15px; height: 15px; margin: 0; vertical-align: -2px; }\ninput[type=\"file\"] { font: 12px var(--gx-font); }\nlabel { cursor: pointer; }\n.gx-check { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--gx-ink); }\n.gx-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }\ndetails summary { cursor: pointer; font-weight: 600; color: var(--gx-accent); }\n\n/* ---------- État + journal ---------- */\n.gx-status {\n  padding: 8px 12px; background: var(--gx-accent-soft); border-left: 3px solid var(--gx-accent);\n  font-weight: 600; font-size: 12.5px; white-space: pre-wrap; user-select: text; max-height: 120px; overflow: auto;\n}\n.gx-status:empty { display: none; }\n.gx-log {\n  height: 180px; overflow: auto; padding: 8px 12px; background: var(--gx-bg-soft); margin: 0;\n  font: 11.5px/1.5 var(--gx-mono); color: #3a3648; white-space: pre-wrap; user-select: text;\n}\n.gx-log.is-short { height: auto; max-height: 150px; }\n.gx-log.is-short:empty { display: none; }\n.gx-log .is-err, .gx-err { color: var(--gx-err); }\n.gx-log .is-warn, .gx-warn { color: var(--gx-warn); }\n.gx-ok { color: var(--gx-ok); }\n\n/* ---------- Boutons ---------- */\n.gx-actions { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--gx-line); background: #fff; }\n.gx-btn {\n  padding: 6px 11px; border-radius: 7px; border: 1px solid #cfcadb; background: #fff; color: var(--gx-ink);\n  font: 600 12.5px var(--gx-font); cursor: pointer; transition: background .12s, border-color .12s;\n}\n.gx-btn:hover { background: var(--gx-bg-soft); border-color: #b9b2cc; }\n.gx-btn:disabled { opacity: .5; cursor: default; }\n.gx-btn.is-primary { background: var(--gx-accent); border-color: var(--gx-accent); color: #fff; }\n.gx-btn.is-primary:hover { background: var(--gx-accent-dark); }\n.gx-btn.is-success { background: var(--gx-ok); border-color: var(--gx-ok); color: #fff; }\n.gx-btn.is-ghost { border-color: transparent; color: var(--gx-muted); padding: 6px 6px; }\n.gx-spacer { flex: 1; }\n\n/* ---------- Tableaux ---------- */\n.gx-table { border-collapse: collapse; width: 100%; font-size: 12px; }\n.gx-table th { position: sticky; top: 0; background: var(--gx-bg-soft); text-align: left; font-weight: 600; color: var(--gx-muted); }\n.gx-table th, .gx-table td { padding: 5px 7px; border-bottom: 1px solid var(--gx-line); vertical-align: top; }\n.gx-table tr.is-err td { color: var(--gx-err); }\n.gx-table tr.is-done td { color: var(--gx-ok); }\n.gx-table .gx-sub { color: var(--gx-muted); }\n\n/* ---------- Notification ---------- */\n.gx-toast {\n  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2147483647;\n  max-width: 480px; padding: 9px 14px; border-radius: 9px; background: var(--gx-ink); color: #fff;\n  font: 13px/1.4 var(--gx-font); box-shadow: 0 6px 20px rgba(0,0,0,.3);\n}\n.gx-toast.is-err { background: var(--gx-err); }\n";
@@ -747,6 +747,488 @@ GXCore.define({"id":"geschool-controle-notes","name":"Contrôle des notes","grou
       })();
     }
   }
+})();
+});
+
+// ===== Module : Dépôt des bulletins (geschool-depot-bulletins.js) =====
+GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","group":"Geschool","desc":"Dépose chaque PDF d'un dossier dans les Documents (Scolarité) de l'étudiant","match":["https://geschool.reseau-ges.fr/application*"],"early":false}, function (GX) {
+(function () {
+  'use strict';
+
+  const TOP_CAPS = ['Année Scolaire', 'Ecole', 'Promotion', 'Semestre', 'Session',
+    'Option / Filière', 'Classe / Groupe', 'Spécialisation'];
+
+  const ECOLES = ['ESGI-TOULOUSE', 'EFAB-TOULOUSE', 'ENGDE TOULOUSE', 'ISA-TOULOUSE',
+    'MAESTRIS-BTS-TOULOUSE', 'PPA-SPORT-TOULOUSE', 'PPA-TOULOUSE'];
+
+  // [école, code promotion, classe] : même table que la saisie du suivi
+  const TRI = [
+    ['ESGI-TOULOUSE','BCH_SE1_000_ALT','1ESGI'], ['ESGI-TOULOUSE','BCH_SE1_000_INI','1ESGI'],
+    ['ESGI-TOULOUSE','BCH_SE2_000_ALT','2ESGI'], ['ESGI-TOULOUSE','BCH_SE2_000_INI','2ESGI'],
+    ['ESGI-TOULOUSE','BCH_SE3_000_ALT','3ESGI'], ['ESGI-TOULOUSE','BCH_SE3_000_INI','3ESGI'],
+    ['ESGI-TOULOUSE','MAS_SE1_000_ALT','4ESGI'], ['ESGI-TOULOUSE','MAS_SE1_000_INI','4ESGI'],
+    ['ESGI-TOULOUSE','MAS_SE2_000_ALT','5ESGI'], ['ESGI-TOULOUSE','MAS_SE2_000_INI','5ESGI'],
+    ['EFAB-TOULOUSE','BCH_SE1_000_ALT','1EFAB'], ['EFAB-TOULOUSE','BCH_SE1_000_INI','1EFAB'],
+    ['EFAB-TOULOUSE','BCH_SE2_000_ALT','2EFAB'], ['EFAB-TOULOUSE','BCH_SE2_000_INI','2EFAB'],
+    ['EFAB-TOULOUSE','BCH_SE3_000_ALT','3EFAB'], ['EFAB-TOULOUSE','BCH_SE3_000_INI','3EFAB'],
+    ['EFAB-TOULOUSE','BTS_SE1_000_ALT','1BTS PI'], ['EFAB-TOULOUSE','BTS_SE1_000_INI','1BTS PI'],
+    ['EFAB-TOULOUSE','BTS_SE2_000_ALT','2BTS PI'], ['EFAB-TOULOUSE','BTS_SE2_000_INI','2BTS PI'],
+    ['EFAB-TOULOUSE','MAS_SE1_000_ALT','4EFAB'], ['EFAB-TOULOUSE','MAS_SE1_000_INI','4EFAB'],
+    ['EFAB-TOULOUSE','MAS_SE2_000_ALT','5EFAB'], ['EFAB-TOULOUSE','MAS_SE2_000_INI','5EFAB'],
+    ['ENGDE TOULOUSE','NV6_SE1_000_ALT','1ENGDE DCG'], ['ISA-TOULOUSE','BCH_SE3_000_ALT','3ISA'],
+    ['ISA-TOULOUSE','BCH_SE3_000_INI','3ISA'], ['ISA-TOULOUSE','BTS_SE1_000_ALT','1BTS ISA'],
+    ['ISA-TOULOUSE','BTS_SE1_000_INI','1BTS ISA'], ['ISA-TOULOUSE','BTS_SE2_000_ALT','2BTS ISA'],
+    ['ISA-TOULOUSE','BTS_SE2_000_INI','2BTS ISA'], ['ISA-TOULOUSE','MAS_SE1_000_ALT','4ISA'],
+    ['ISA-TOULOUSE','MAS_SE1_000_INI','4ISA'], ['ISA-TOULOUSE','MAS_SE2_000_ALT','5ISA'],
+    ['ISA-TOULOUSE','MAS_SE2_000_INI','5ISA'], ['MAESTRIS-BTS-TOULOUSE','BTS_SE1_000_ALT','1BTS ERA'],
+    ['MAESTRIS-BTS-TOULOUSE','BTS_SE1_000_INI','1BTS ERA'],
+    ['MAESTRIS-BTS-TOULOUSE','BTS_SE2_000_ALT','2BTS ERA'],
+    ['MAESTRIS-BTS-TOULOUSE','BTS_SE2_000_INI','2BTS ERA'], ['PPA-SPORT-TOULOUSE','BCH_SE1_000_ALT','1PPA SPORT'],
+    ['PPA-SPORT-TOULOUSE','BCH_SE1_000_INI','1PPA SPORT'], ['PPA-SPORT-TOULOUSE','BCH_SE2_000_ALT','2PPA SPORT'],
+    ['PPA-SPORT-TOULOUSE','BCH_SE2_000_INI','2PPA SPORT'], ['PPA-SPORT-TOULOUSE','BCH_SE3_000_ALT','3PPA SPORT'],
+    ['PPA-SPORT-TOULOUSE','BCH_SE3_000_INI','3PPA SPORT'], ['PPA-SPORT-TOULOUSE','MAS_SE1_000_ALT','4PPA SPORT'],
+    ['PPA-SPORT-TOULOUSE','MAS_SE1_000_INI','4PPA SPORT'], ['PPA-SPORT-TOULOUSE','MAS_SE2_000_ALT','5PPA SPORT'],
+    ['PPA-SPORT-TOULOUSE','MAS_SE2_000_INI','5PPA SPORT'], ['PPA-SPORT-TOULOUSE','NV5_SE1_000_ALT','NV5 PPA'],
+    ['PPA-TOULOUSE','BCH_SE1_000_ALT','1PPA'], ['PPA-TOULOUSE','BCH_SE1_000_INI','1PPA'],
+    ['PPA-TOULOUSE','BCH_SE2_000_ALT','2PPA'], ['PPA-TOULOUSE','BCH_SE2_000_INI','2PPA'],
+    ['PPA-TOULOUSE','BCH_SE3_000_ALT','3PPA'], ['PPA-TOULOUSE','BCH_SE3_000_INI','3PPA'],
+    ['PPA-TOULOUSE','MAS_SE1_000_ALT','4PPA'], ['PPA-TOULOUSE','MAS_SE1_000_INI','4PPA'],
+    ['PPA-TOULOUSE','MAS_SE2_000_ALT','5PPA'], ['PPA-TOULOUSE','MAS_SE2_000_INI','5PPA'],
+    ['PPA-TOULOUSE','NV5_SE1_000_ALT','NV5 PPA'], ['PPA-TOULOUSE','NV5_SE2_000_ALT','NV5 PPA'],
+  ];
+  const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+
+  /* ---------- outils (mêmes que la saisie du suivi) ---------- */
+  const norm = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
+  const flat = s => norm(s).replace(/[-_]/g, ' ');
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const waitFor = async (fn, ms = 3000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) { const r = fn(); if (r) return r; await sleep(100); }
+    return null;
+  };
+  const visible = e => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.right > 0 && r.left < window.innerWidth
+      && getComputedStyle(e).visibility !== 'hidden';
+  };
+  const fire = (el, types, xy) => {
+    const o = { bubbles: true, cancelable: true, view: window };
+    if (xy) {
+      const r = el.getBoundingClientRect();
+      o.button = 0;
+      o.clientX = Math.round(r.left + r.width / 2);
+      o.clientY = Math.round(r.top + r.height / 2);
+    }
+    types.forEach(t => el.dispatchEvent(new MouseEvent(t, o)));
+  };
+  const CLICK = ['mouseover', 'mousedown', 'mouseup', 'click'];
+  const setText = (el, v) => {
+    el.focus(); el.value = v;
+    ['input', 'keyup', 'change'].forEach(t => el.dispatchEvent(new Event(t, { bubbles: true })));
+    el.blur();
+  };
+  const visibleOpts = () => [...document.querySelectorAll('[class*="combo-list-item"],[role="option"]')].filter(visible);
+  const optsOf = input => {
+    const l = document.getElementById(input.getAttribute('aria-owns'));
+    const a = l && visible(l) ? [...l.children].filter(c => c.textContent.trim()) : [];
+    return a.length ? a : visibleOpts();
+  };
+
+  /* ---------- fenêtre ---------- */
+  const { root: ui, body } = GX.panel({ title: 'Dépôt des bulletins' });
+  body.innerHTML = '<div class="gx-section"><div class="gx-grid">'
+    + '<span>Dossier</span><input type="file" data-r="dir" webkitdirectory multiple>'
+    + '<span>École</span><select data-r="ecole">' + ECOLES.map(e => '<option>' + esc(e) + '</option>').join('') + '</select>'
+    + '<span>Promotion</span><select data-r="promo"></select>'
+    + '<span>Semestre</span><select data-r="sem">' + [1, 2, 3, 4, 5, 6].map(n => '<option value="' + n + '">Semestre ' + n + '</option>').join('') + '</select>'
+    + '<span>Type de document</span><input type="text" data-r="type" placeholder="facultatif">'
+    + '<span>Commentaire</span><input type="text" data-r="com" placeholder="facultatif">'
+    + '</div>'
+    + '<label class="gx-check"><input type="checkbox" data-r="val" checked> valider et enchaîner automatiquement</label>'
+    + '<label class="gx-check"><input type="checkbox" data-r="dup" checked> ignorer si un document du même titre existe déjà</label></div>'
+    + '<div class="gx-status" data-r="st">Choisis le dossier des bulletins</div>'
+    + '<div class="gx-log is-short" data-r="log"></div>'
+    + '<div class="gx-actions">'
+    + '<button class="gx-btn is-primary" data-a="run">Lancer</button>'
+    + '<button class="gx-btn" data-a="stop">Stop</button><span class="gx-spacer"></span>'
+    + '<button class="gx-btn is-ghost" data-a="back" title="Fichier précédent">‹</button>'
+    + '<button class="gx-btn is-ghost" data-a="skip" title="Passer au fichier suivant">›</button></div>';
+  const $ = r => body.querySelector('[data-r="' + r + '"]');
+  const btn = a => body.querySelector('[data-a="' + a + '"]');
+  const st = $('st'), logBox = $('log');
+  const say = m => { st.textContent = m; };
+  const log = (m, k) => GX.logLine(logBox, m, k);
+
+  const fillPromos = () => {
+    const codes = [...new Map(TRI.filter(r => r[0] === $('ecole').value).map(r => [r[1], r[2]])).entries()];
+    $('promo').innerHTML = '<option value="">toutes (essayer chaque promo)</option>'
+      + codes.map(([c, cl]) => '<option value="' + esc(c) + '">' + esc(cl + ' · ' + c) + '</option>').join('');
+  };
+  fillPromos();
+  $('ecole').addEventListener('change', fillPromos);
+
+  /* ---------- nom de l'étudiant ---------- */
+  const isUpperTok = t => /\p{L}{2}/u.test(t) && t === t.toUpperCase();
+  function splitName(s) {
+    const toks = s.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const fam = toks.filter(isUpperTok), pre = toks.filter(t => !isUpperTok(t));
+    if (fam.length) return { fam: fam.join(' '), pre: pre.join(' ') };
+    return null;
+  }
+  // « Bulletin - DUPONT Jean (2).pdf » → DUPONT / Jean
+  function nameFromFileName(fname) {
+    let b = fname.replace(/\.[^.]+$/, '').replace(/\s*\(\d+\)\s*$/, '');
+    if (b.includes(' - ')) b = b.slice(b.indexOf(' - ') + 3);
+    return splitName(b);
+  }
+
+  // Lecture du PDF, seulement si le nom du fichier ne donne rien
+  let pdfReady = null;
+  const loadScript = src => new Promise((ok, ko) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = () => ko(new Error('chargement impossible : ' + src));
+    document.head.appendChild(s);
+  });
+  const loadPdfJs = () => pdfReady || (pdfReady = (async () => {
+    if (!window.pdfjsLib) await loadScript(PDFJS + 'pdf.min.js');
+    if (!window.pdfjsWorker) await loadScript(PDFJS + 'pdf.worker.min.js');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+  })());
+  async function pdfLines(file) {
+    await loadPdfJs();
+    const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const tc = await (await doc.getPage(1)).getTextContent();
+    const rows = [];
+    tc.items.filter(t => t.str && t.str.trim()).forEach(t => {
+      const y = t.transform[5], r = rows.find(r => Math.abs(r.y - y) < 3);
+      (r ? r.items : (rows.push({ y, items: [] }), rows[rows.length - 1].items)).push({ x: t.transform[4], s: t.str });
+    });
+    return rows.sort((a, b) => b.y - a.y).map(r => r.items.sort((a, b) => a.x - b.x).map(i => i.s).join('   '));
+  }
+  const LABEL_FULL = /(?:^|[^a-z])(?:nom et prenom|nom prenom|prenom et nom|prenom nom|etudiante?|apprenante?|eleve|stagiaire|alternante?|candidate?)\s*(?:\(e\))?\s*:\s*/;
+  const LABEL_NOM = /(?:^|[^a-z])nom\s*:\s*/, LABEL_PRE = /(?:^|[^a-z])prenoms?\s*:\s*/;
+  const cut = v => v.split(/\s{3,}|\t/)[0].replace(/\s+[^\s:]+\s*:.*$/, '').trim();
+  function nameFromLines(lines) {
+    let nom = '', pre = '';
+    for (let i = 0; i < lines.length; i++) {
+      const n = norm(lines[i]);
+      const grab = re => { const m = re.exec(n); if (!m) return ''; const v = cut(lines[i].trim().slice(m.index + m[0].length)); return v || cut(lines[i + 1] || ''); };
+      const f = grab(LABEL_FULL);
+      if (f) return splitName(f) || { fam: f.split(' ').pop(), pre: f.split(' ').slice(0, -1).join(' ') };
+      nom = nom || grab(LABEL_NOM); pre = pre || grab(LABEL_PRE);
+    }
+    return nom ? { fam: nom, pre } : null;
+  }
+  async function studentOf(e) {
+    if (e.who) return e.who;
+    let w = nameFromFileName(e.file.name);
+    if (!w) {
+      say('Lecture du PDF ' + e.file.name + '...');
+      w = nameFromLines(await pdfLines(e.file));
+    }
+    if (!w) throw new Error('nom introuvable (ni dans le nom du fichier, ni dans le PDF)');
+    return (e.who = w);
+  }
+
+  /* ---------- Geschool : bandeau du haut et recherche ---------- */
+  const topCombo = cap => {
+    const c = [...document.querySelectorAll('div')].find(d => !d.children.length && d.textContent.trim() === cap && visible(d));
+    const box = c && c.parentElement && c.parentElement.parentElement;
+    return box && box.querySelector('.x-form-field-wrap');
+  };
+  const topInputs = () => TOP_CAPS.map(c => topCombo(c)).filter(Boolean)
+    .map(w => w.querySelector('input')).filter(Boolean);
+  const clearSession = () => {
+    const w = topCombo('Session'), i = w && w.querySelector('input');
+    if (i && /^\d{6,}$/.test(i.value.trim())) setText(i, '');
+  };
+
+  async function selectIn(wrap, wanted, label) {
+    if (!wrap) throw new Error('menu introuvable : ' + label);
+    if (!await waitFor(() => !wrap.classList.contains('x-masked'), 5000)) throw new Error(label + ' reste verrouillé');
+    const input = wrap.querySelector('input'), trig = wrap.querySelector('img.x-form-trigger');
+    const w = flat(wanted);
+    if (input.value && flat(input.value).includes(w)) return;
+    await waitFor(() => !optsOf(input).length, 2000);
+    const find = () => {
+      const o = optsOf(input);
+      return o.find(x => flat(x.textContent) === w) || o.find(x => flat(x.textContent).includes(w));
+    };
+    let opt = null;
+    for (let k = 0; k < 3 && !opt; k++) {
+      fire(trig, ['click']);
+      opt = await waitFor(find, 2500);
+      if (!opt && k < 2) { fire(trig, ['click']); await sleep(500); await waitFor(() => !optsOf(input).length, 1500); }
+    }
+    if (!opt) {
+      const names = optsOf(input).map(o => o.textContent.trim());
+      fire(trig, ['click']);
+      throw new Error('« ' + wanted + ' » absent de ' + label + '. Options : ' + (names.join(' | ') || 'liste vide'));
+    }
+    fire(opt, CLICK);
+    if (!await waitFor(() => flat(input.value) === flat(opt.textContent), 2000))
+      throw new Error('sélection non prise en compte pour ' + label);
+  }
+  async function selectSemestre(n) {
+    let last = null;
+    for (const w of ['Semestre ' + n, 'S' + n, String(n)]) {
+      try { await selectIn(topCombo('Semestre'), w, 'Semestre'); return; }
+      catch (err) { last = err; await sleep(300); }
+    }
+    throw last;
+  }
+
+  const getItems = () => [...document.querySelectorAll('.search-item')].filter(visible).map(el => {
+    const c = [...el.querySelectorAll('td')].map(td => td.textContent.trim());
+    return { el: el, num: (c[0] || '').replace(/\D/g, ''), name: c[1] || '', classe: c[5] || '' };
+  });
+  const searchBox = () => {
+    const excl = topInputs();
+    return [...document.querySelectorAll('input.x-form-text:not([readonly])')]
+      .filter(i => visible(i) && !excl.includes(i) && !findDlg()?.contains(i))
+      .sort((a, b) => b.offsetWidth - a.offsetWidth)[0];
+  };
+  const typeIn = (si, v) => {
+    si.focus(); si.value = v;
+    si.dispatchEvent(new Event('input', { bubbles: true }));
+    ['keydown', 'keypress', 'keyup'].forEach(t =>
+      si.dispatchEvent(new KeyboardEvent(t, { bubbles: true, key: 'a', keyCode: 65 })));
+  };
+  const hasFam = (item, w) => (' ' + flat(item.name) + ' ').includes(' ' + flat(w.fam) + ' ');
+  async function search(w, ms) {
+    const si = searchBox();
+    if (!si) throw new Error('champ de recherche introuvable');
+    typeIn(si, '');
+    await sleep(300);
+    typeIn(si, w.fam);
+    const same = () => getItems().filter(i => hasFam(i, w));
+    return (await waitFor(() => same().length, ms)) ? same() : null;
+  }
+  // Choisit la bonne fiche parmi les résultats ; refuse plutôt que de risquer la mauvaise.
+  function choose(items, w) {
+    const full = [norm(w.fam + ' ' + w.pre), norm(w.pre + ' ' + w.fam)];
+    const exact = w.pre ? items.filter(i => full.includes(norm(i.name))) : [];
+    if (exact.length === 1) return { it: exact[0], warn: '' };
+    if (exact.length > 1) throw new Error(exact.length + ' homonymes exacts, à déposer à la main');
+    if (items.length === 1) {
+      const first = norm(w.pre).split(' ')[0];
+      if (!w.pre) return { it: items[0], warn: ' (prénom non vérifié)' };
+      if (first && norm(items[0].name).includes(first)) return { it: items[0], warn: ' (prénom un peu différent : ' + items[0].name + ')' };
+      throw new Error('seul résultat « ' + items[0].name + ' » : prénom différent, à vérifier à la main');
+    }
+    throw new Error(items.length + ' étudiants « ' + w.fam + ' » : ' + items.map(i => i.name).join(', '));
+  }
+
+  let lastPromo = '';
+  async function openStudent(w) {
+    clearSession();
+    const ecole = $('ecole').value, chosen = $('promo').value;
+    const codes = chosen ? [chosen] : [...new Set(TRI.filter(r => r[0] === ecole).map(r => r[1]))]
+      .sort((a, b) => (b === lastPromo) - (a === lastPromo));
+    const attempts = chosen ? codes : [null, ...codes];
+    say('Sélection ' + ecole + '...');
+    await selectIn(topCombo('Ecole'), ecole, 'Ecole');
+    let m = null;
+    const tried = [];
+    for (const code of attempts) {
+      if (code) { say('Promotion ' + code + '...'); await selectIn(topCombo('Promotion'), code, 'Promotion'); }
+      await selectSemestre($('sem').value);
+      say('Recherche de ' + w.fam + (code ? ' (' + code + ')' : '') + '...');
+      m = await search(w, attempts.length > 1 ? 5000 : 10000);
+      if (m) { if (code) lastPromo = code; break; }
+      tried.push(code || 'promotion actuelle');
+    }
+    if (!m) throw new Error('étudiant introuvable dans ' + ecole + ' (essayé : ' + tried.join(', ') + ')');
+    const { it, warn } = choose(m, w);
+    fire(it.el, CLICK);
+    await waitFor(() => !getItems().length, 4000);
+    await sleep(800);
+    const want = norm(it.name);
+    if (!await waitFor(() => norm(document.body.innerText).includes(want), 8000) && !findDocsTile())
+      throw new Error("fiche de " + it.name + " non ouverte à l'écran");
+    return { name: it.name, warn };
+  }
+
+  /* ---------- Documents ---------- */
+  const findDocsTile = () => {
+    const t = [...document.querySelectorAll('.quick-action')].find(d => /^documents?$/i.test(d.textContent.trim()) && visible(d));
+    if (t) return t;
+    const img = [...document.querySelectorAll('img[src*="saisie-documents-student"]')].find(visible);
+    return img && (img.closest('.quick-action') || img.parentElement);
+  };
+  const findDlg = () => {
+    const h = [...document.querySelectorAll('.x-window-header-text, .x-window-header span, .x-window-header')]
+      .find(e => norm(e.textContent) === 'ajout document' && visible(e));
+    return h && h.closest('.x-window');
+  };
+  const findAjouter = () => {
+    const b = [...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Ajouter' && visible(b)).pop();
+    if (b) return b;
+    const img = [...document.querySelectorAll('img[src*="icons-flat/add.png"]')].filter(visible).pop();
+    return img && (img.closest('button, .x-btn, table') || img);
+  };
+  const itemOf = (box, label) => [...box.querySelectorAll('.x-form-item')].find(i => {
+    const l = i.querySelector('label');
+    return l && norm(l.textContent).replace(/\s*:$/, '') === norm(label);
+  });
+  // Filtre « Catégorie » du panneau Documents (hors fenêtre d'ajout)
+  const catFilter = () => {
+    const dlg = findDlg();
+    const lab = [...document.querySelectorAll('label, div, span')].find(e => !e.children.length && visible(e)
+      && /^categorie\s*:?$/.test(norm(e.textContent)) && !(dlg && dlg.contains(e)));
+    let p = lab;
+    for (let k = 0; p && k < 5; k++, p = p.parentElement) {
+      const w = p.querySelector('.x-form-field-wrap');
+      if (w) return w;
+    }
+    return null;
+  };
+  const docRows = () => [...document.querySelectorAll('.x-grid3-row')].filter(visible);
+
+  async function closeDlg() {
+    const d = findDlg();
+    if (!d) return true;
+    const b = [...d.querySelectorAll('button')].find(b => ['annuler', 'fermer'].includes(norm(b.textContent)))
+      || d.querySelector('.x-tool-close');
+    if (b) fire(b, CLICK);
+    return !!(await waitFor(() => !findDlg(), 3000));
+  }
+
+  function putFile(dlg, file) {
+    const inp = dlg.querySelector('input[type="file"]');
+    if (!inp) throw new Error('champ Fichier introuvable');
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    inp.files = dt.files;
+    ['input', 'change'].forEach(t => inp.dispatchEvent(new Event(t, { bubbles: true })));
+    const item = itemOf(dlg, 'Fichier'), shown = item && item.querySelector('input:not([type="file"])');
+    if (shown && !shown.value) shown.value = file.name;
+    if (!inp.files.length) throw new Error('le fichier n\'a pas pu être joint');
+  }
+
+  async function runOne(e) {
+    const w = await studentOf(e);
+    const stu = await openStudent(w);
+    const who = stu.name + stu.warn;
+
+    say('Ouverture des documents de ' + stu.name + '...');
+    const tile = await waitFor(findDocsTile, 8000);
+    if (!tile) throw new Error("tuile « Documents » introuvable");
+    fire(tile, CLICK, true);
+    let add = await waitFor(findAjouter, 4000);
+    if (!add) { fire(tile, ['mousedown', 'mouseup', 'click', 'dblclick'], true); add = await waitFor(findAjouter, 5000); }
+
+    const cat = await waitFor(catFilter, 3000);
+    if (cat) {
+      await selectIn(cat, 'Scolarité', 'Catégorie (documents)');
+      await sleep(1200);
+    }
+    add = await waitFor(findAjouter, 5000);
+    if (!add) throw new Error("« Ajouter » introuvable (Documents ne s'est pas ouvert ?)");
+
+    if ($('dup').checked) {
+      await waitFor(() => docRows().length, 1500);
+      const t = norm(e.title);
+      if (docRows().some(r => norm(r.textContent).includes(t))) return { dup: true, who };
+    }
+
+    fire(add, CLICK);
+    const dlg = await waitFor(findDlg, 8000);
+    if (!dlg) throw new Error('fenêtre « Ajout document » introuvable');
+    await sleep(600);
+    say('Remplissage pour ' + who + '...');
+    const titre = itemOf(dlg, 'Titre');
+    if (!titre) throw new Error('champ Titre introuvable');
+    setText(titre.querySelector('input'), e.title);
+    await selectIn(itemOf(dlg, 'Catégorie')?.querySelector('.x-form-field-wrap'), 'Scolarité', 'Catégorie');
+    const type = $('type').value.trim();
+    if (type) {
+      const tw = itemOf(dlg, 'Type de document')?.querySelector('.x-form-field-wrap');
+      await waitFor(() => tw && !tw.querySelector('input').disabled && !tw.closest('.x-item-disabled'), 3000);
+      await selectIn(tw, type, 'Type de document');
+    }
+    putFile(dlg, e.file);
+    const com = $('com').value.trim();
+    if (com && dlg.querySelector('textarea')) setText(dlg.querySelector('textarea'), com);
+    const vis = dlg.querySelector('input[type="checkbox"]');
+    if (vis && !vis.checked) fire(vis, ['click']);
+
+    if (!$('val').checked) {
+      say('Rempli pour ' + who + '. Vérifie que c\'est la bonne fiche, puis Valider. Ensuite Lancer pour le suivant.');
+      return { manual: true, who };
+    }
+    await sleep(400);
+    const val = [...dlg.querySelectorAll('button')].find(b => norm(b.textContent) === 'valider');
+    if (!val) throw new Error('bouton « Valider » introuvable');
+    say('Envoi de ' + e.file.name + '...');
+    fire(val, CLICK);
+    if (!await waitFor(() => !findDlg(), 60000)) {
+      const bad = [...dlg.querySelectorAll('.x-form-invalid')].map(i => i.closest('.x-form-item')?.querySelector('label')?.textContent.replace(':', '').trim()).filter(Boolean);
+      throw new Error('la fenêtre est restée ouverte' + (bad.length ? ' (champ à remplir : ' + bad.join(', ') + ')' : ''));
+    }
+    return { ok: true, who };
+  }
+
+  /* ---------- file d'attente ---------- */
+  let queue = [], idx = 0, busy = false, stopFlag = false;
+  const show = () => {
+    const c = queue[idx];
+    say(!queue.length ? 'Aucun PDF dans ce dossier' : c ? (idx + 1) + '/' + queue.length + ' : ' + c.file.name : 'Liste terminée');
+  };
+  $('dir').addEventListener('change', ev => {
+    const files = [...ev.target.files].filter(f => /\.pdf$/i.test(f.name))
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+    queue = files.map(f => ({ file: f, title: f.name.replace(/\.pdf$/i, ''), who: null }));
+    idx = 0; logBox.textContent = '';
+    queue.forEach(e => {
+      const w = nameFromFileName(e.file.name);
+      e.who = w;
+      log(e.file.name + ' → ' + (w ? w.fam + (w.pre ? ' ' + w.pre : '') : 'nom lu dans le PDF au moment du dépôt'), w ? '' : 'warn');
+    });
+    show();
+  });
+
+  async function run() {
+    if (busy) return;
+    if (!queue[idx]) { show(); return; }
+    if (findDlg()) { say('Valide ou ferme la fenêtre « Ajout document » ouverte, puis relance.'); return; }
+    busy = true; stopFlag = false;
+    const total = queue.length;
+    let done = 0, dups = 0, skipped = 0;
+    logBox.textContent = '';
+    try {
+      while (queue[idx] && !stopFlag) {
+        const e = queue[idx];
+        try {
+          const r = await runOne(e);
+          idx++;
+          if (r.dup) { dups++; log('Déjà présent : ' + e.file.name + ' (' + r.who + ')', 'warn'); continue; }
+          if (r.manual) break;
+          done++;
+          log('Déposé : ' + e.file.name + ' → ' + r.who);
+          await sleep(800);
+        } catch (err) {
+          if (!$('val').checked) throw err;
+          skipped++;
+          log('Ignoré : ' + e.file.name + ' : ' + err.message, 'err');
+          idx++;
+          if (!await closeDlg()) throw new Error('impossible de fermer la fenêtre « Ajout document », ferme-la à la main puis relance');
+          await sleep(500);
+        }
+      }
+      if ($('val').checked) say((stopFlag ? 'Arrêté. ' : 'Terminé. ') + done + ' déposé(s) sur ' + total + ', ' + dups + ' déjà présent(s), ' + skipped + ' ignoré(s).'
+        + (idx < total ? ' Restants : ' + (total - idx) + ' (reprendre avec Lancer).' : ''));
+    } catch (err) { say('Arrêt : ' + err.message); }
+    busy = false;
+  }
+
+  btn('run').onclick = run;
+  btn('stop').onclick = () => { stopFlag = true; say('Arrêt demandé, fin du fichier en cours...'); };
+  btn('skip').onclick = () => { idx = Math.min(queue.length, idx + 1); show(); };
+  btn('back').onclick = () => { idx = Math.max(0, idx - 1); show(); };
 })();
 });
 
