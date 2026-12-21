@@ -341,6 +341,32 @@
   };
   const docRows = () => [...document.querySelectorAll('.x-grid3-row')].filter(visible);
 
+  // Écoute les réponses « getUserDocuments » de Geschool : la liste des documents de l'étudiant,
+  // plus fiable que la grille qui se remplit en différé.
+  const docReplies = [];
+  (function hookXhr() {
+    const P = XMLHttpRequest.prototype;
+    if (P.__gxDocHook) return;
+    P.__gxDocHook = true;
+    const send = P.send;
+    P.send = function (bodyTxt) {
+      if (typeof bodyTxt === 'string' && bodyTxt.includes('Application.getUserDocuments')) {
+        this.addEventListener('load', () => {
+          docReplies.push({ at: Date.now(), text: this.responseText || '' });
+          if (docReplies.length > 20) docReplies.shift();
+        });
+      }
+      return send.apply(this, arguments);
+    };
+  })();
+  const gwtText = t => t.replace(/\\x([0-9a-f]{2})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\u([0-9a-f]{4})/gi, (m, h) => String.fromCharCode(parseInt(h, 16)));
+  // Liste des documents reçue après t0 (ou null si rien reçu)
+  const docsSince = t0 => {
+    const r = docReplies.filter(x => x.at >= t0).pop();
+    return r ? norm(gwtText(r.text)) : null;
+  };
+
   async function closeDlg() {
     const d = findDlg();
     if (!d) return true;
@@ -399,22 +425,28 @@
     say('Ouverture des documents de ' + stu.name + '...');
     const tile = await waitFor(findDocsTile, 8000);
     if (!tile) throw new Error("tuile « Documents » introuvable");
+    const t0 = Date.now();
     fire(tile, CLICK, true);
     let add = await waitFor(findAjouter, 4000);
     if (!add) { fire(tile, ['mousedown', 'mouseup', 'click', 'dblclick'], true); add = await waitFor(findAjouter, 5000); }
 
     const cat = await waitFor(catFilter, 3000);
-    if (cat) {
-      await selectIn(cat, 'Scolarité', 'Catégorie (documents)');
-      await sleep(1200);
-    }
+    if (cat) await selectIn(cat, 'Scolarité', 'Catégorie (documents)');
     add = await waitFor(findAjouter, 5000);
     if (!add) throw new Error("« Ajouter » introuvable (Documents ne s'est pas ouvert ?)");
 
     if ($('dup').checked) {
-      await waitFor(() => docRows().length, 1500);
+      say('Contrôle des documents déjà présents...');
       const t = norm(e.title);
-      if (docRows().some(r => norm(r.textContent).includes(t))) return { dup: true, who };
+      const list = await waitFor(() => docsSince(t0), 10000);
+      await sleep(1000);
+      const inList = list !== null && (docsSince(t0) || '').includes(t);
+      const inGrid = docRows().some(r => norm(r.textContent).includes(t));
+      if (inList || inGrid) return { dup: true, who };
+      if (list === null && !docRows().length) {
+        if (!$('val').checked) log('Liste des documents non reçue : doublon non vérifié pour ' + who, 'warn');
+        else throw new Error('liste des documents non reçue, doublon impossible à vérifier : rien déposé');
+      }
     }
 
     fire(add, CLICK);
