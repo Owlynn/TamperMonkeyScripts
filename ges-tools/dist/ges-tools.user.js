@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.10
+// @version     2.0.11
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -993,7 +993,9 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     const all = [...document.querySelectorAll('input.x-form-text:not([readonly])')]
       .filter(i => visible(i) && !excl.includes(i))
       .sort((a, b) => b.offsetWidth - a.offsetWidth);
-    const main = all.filter(i => !i.closest('.x-window'));
+    // ni dans une fenêtre, ni dans le contenu d'un onglet (filtres de Documents…) ; la plus haute de la page
+    const main = all.filter(i => !i.closest('.x-window') && !i.closest('.x-tab-panel-body'))
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || b.offsetWidth - a.offsetWidth);
     const found = main[0] || null;
     if (found) mainSearch = found;
     return found;
@@ -1133,6 +1135,22 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   // Fenêtres ouvertes par l'outil (fiche étudiant, Documents…) : toutes celles absentes au moment de « Lancer »
   let baseWins = new Set();
   const visibleWins = () => [...document.querySelectorAll('.x-window')].filter(visible);
+  // Onglets (fiche étudiant, Documents…) : ceux ouverts depuis « Lancer », plus tout onglet « Documents »
+  let baseTabs = new Set();
+  const closableTabs = () => [...document.querySelectorAll('.x-tab-strip li')]
+    .filter(li => visible(li) && li.querySelector('.x-tab-strip-close'));
+  const tabsToClose = () => closableTabs().filter(li => !baseTabs.has(li) || /document/.test(norm(li.textContent)));
+  async function closeNewTabs() {
+    for (let k = 0; k < 8; k++) {
+      const li = tabsToClose().pop();
+      if (!li) return true;
+      const x = li.querySelector('.x-tab-strip-close');
+      fire(x, ['mouseover', 'mousedown', 'mouseup', 'click'], true);
+      if (!await waitFor(() => !li.isConnected || !visible(li), 3000)) return false;
+      await sleep(300);
+    }
+    return !tabsToClose().length;
+  }
   async function closeNewWins() {
     for (let k = 0; k < 6; k++) {
       const w = visibleWins().filter(x => !baseWins.has(x)).pop();
@@ -1150,11 +1168,19 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   async function reset() {
     await closeDlg();
     if (!await closeNewWins()) log('Une fenêtre (Documents / étudiant) n\'a pas pu être fermée automatiquement', 'warn');
+    if (!await closeNewTabs()) log('Un onglet (Documents / étudiant) n\'a pas pu être fermé automatiquement', 'warn');
     const si = searchBox();
     if (si) {
+      // croix « effacer » à côté de la barre de recherche, puis champ vidé
+      const wrap = si.closest('.x-form-field-wrap') || si.parentElement;
+      const clr = wrap && [...wrap.querySelectorAll('img, div')].find(t => visible(t) && /clear/.test((t.className || '') + ' ' + (t.getAttribute('src') || '')));
+      if (clr) { fire(clr, CLICK); await sleep(300); }
       typeIn(si, '');
       si.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', keyCode: 27 }));
       si.blur();
+      await sleep(300);
+      if (si.value) { si.value = ''; si.dispatchEvent(new Event('change', { bubbles: true })); }
+      if (si.value) log('La recherche étudiant n\'a pas pu être vidée', 'warn');
     }
     await waitFor(() => !getItems().length, 2000);
     await sleep(400);
@@ -1267,6 +1293,7 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     if (findDlg()) { say('Valide ou ferme la fenêtre « Ajout document » ouverte, puis relance.'); return; }
     busy = true; stopFlag = false;
     baseWins = new Set(visibleWins());
+    baseTabs = new Set(closableTabs());
     mainSearch = null;
     searchBox();
     const total = queue.length;
