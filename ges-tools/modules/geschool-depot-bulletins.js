@@ -350,6 +350,34 @@
     return !!(await waitFor(() => !findDlg(), 3000));
   }
 
+  // Fenêtre (ou panneau) « Documents » de l'étudiant, distincte de « Ajout document »
+  const findDocsWin = () => {
+    const h = [...document.querySelectorAll('.x-window-header, .x-panel-header')]
+      .find(e => visible(e) && /^documents?\b/.test(norm(e.textContent)) && !/ajout/.test(norm(e.textContent)));
+    return h && (h.closest('.x-window') || h.closest('.x-panel'));
+  };
+  async function closeDocs() {
+    const w = findDocsWin();
+    if (!w) return true;
+    const x = [...w.querySelectorAll('.x-tool-close')].find(visible)
+      || [...w.querySelectorAll('button')].find(b => ['fermer', 'annuler'].includes(norm(b.textContent)) && visible(b));
+    if (x) fire(x, CLICK);
+    return !!(await waitFor(() => !findDocsWin(), 3000));
+  }
+  // Remet tout à zéro avant l'étudiant suivant : fenêtres fermées, recherche vidée
+  async function reset() {
+    await closeDlg();
+    if (!await closeDocs()) log('Fenêtre Documents non fermée automatiquement', 'warn');
+    const si = searchBox();
+    if (si) {
+      typeIn(si, '');
+      si.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', keyCode: 27 }));
+      si.blur();
+    }
+    await waitFor(() => !getItems().length, 2000);
+    await sleep(400);
+  }
+
   function putFile(dlg, file) {
     const inp = dlg.querySelector('input[type="file"]');
     if (!inp) throw new Error('champ Fichier introuvable');
@@ -363,6 +391,7 @@
   }
 
   async function runOne(e) {
+    await reset();
     const w = await studentOf(e);
     const stu = await openStudent(w);
     const who = stu.name + stu.warn;
@@ -458,18 +487,18 @@
         try {
           const r = await runOne(e);
           idx++;
-          if (r.dup) { dups++; log('Déjà présent : ' + e.file.name + ' (' + r.who + ')', 'warn'); continue; }
           if (r.manual) break;
-          done++;
-          log('Déposé : ' + e.file.name + ' → ' + r.who);
+          if (r.dup) { dups++; log('Déjà présent : ' + e.file.name + ' (' + r.who + ')', 'warn'); }
+          else { done++; log('Déposé : ' + e.file.name + ' → ' + r.who); }
           await sleep(800);
+          await reset();
         } catch (err) {
           if (!$('val').checked) throw err;
           skipped++;
           log('Ignoré : ' + e.file.name + ' : ' + err.message, 'err');
           idx++;
           if (!await closeDlg()) throw new Error('impossible de fermer la fenêtre « Ajout document », ferme-la à la main puis relance');
-          await sleep(500);
+          await reset();
         }
       }
       if ($('val').checked) say((stopFlag ? 'Arrêté. ' : 'Terminé. ') + done + ' déposé(s) sur ' + total + ', ' + dups + ' déjà présent(s), ' + skipped + ' ignoré(s).'
