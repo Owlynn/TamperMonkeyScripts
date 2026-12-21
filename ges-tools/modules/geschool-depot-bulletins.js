@@ -238,11 +238,18 @@
     const c = [...el.querySelectorAll('td')].map(td => td.textContent.trim());
     return { el: el, num: (c[0] || '').replace(/\D/g, ''), name: c[1] || '', classe: c[5] || '' };
   });
+  // Barre de recherche étudiant de la page principale : jamais un champ d'une fenêtre (filtres de Documents…)
+  let mainSearch = null;
   const searchBox = () => {
+    if (mainSearch && mainSearch.isConnected && visible(mainSearch)) return mainSearch;
     const excl = topInputs();
-    return [...document.querySelectorAll('input.x-form-text:not([readonly])')]
-      .filter(i => visible(i) && !excl.includes(i) && !findDlg()?.contains(i))
-      .sort((a, b) => b.offsetWidth - a.offsetWidth)[0];
+    const all = [...document.querySelectorAll('input.x-form-text:not([readonly])')]
+      .filter(i => visible(i) && !excl.includes(i))
+      .sort((a, b) => b.offsetWidth - a.offsetWidth);
+    const main = all.filter(i => !i.closest('.x-window'));
+    const found = main[0] || null;
+    if (found) mainSearch = found;
+    return found;
   };
   const typeIn = (si, v) => {
     si.focus(); si.value = v;
@@ -376,24 +383,26 @@
     return !!(await waitFor(() => !findDlg(), 3000));
   }
 
-  // Fenêtre (ou panneau) « Documents » de l'étudiant, distincte de « Ajout document »
-  const findDocsWin = () => {
-    const h = [...document.querySelectorAll('.x-window-header, .x-panel-header')]
-      .find(e => visible(e) && /^documents?\b/.test(norm(e.textContent)) && !/ajout/.test(norm(e.textContent)));
-    return h && (h.closest('.x-window') || h.closest('.x-panel'));
-  };
-  async function closeDocs() {
-    const w = findDocsWin();
-    if (!w) return true;
-    const x = [...w.querySelectorAll('.x-tool-close')].find(visible)
-      || [...w.querySelectorAll('button')].find(b => ['fermer', 'annuler'].includes(norm(b.textContent)) && visible(b));
-    if (x) fire(x, CLICK);
-    return !!(await waitFor(() => !findDocsWin(), 3000));
+  // Fenêtres ouvertes par l'outil (fiche étudiant, Documents…) : toutes celles absentes au moment de « Lancer »
+  let baseWins = new Set();
+  const visibleWins = () => [...document.querySelectorAll('.x-window')].filter(visible);
+  async function closeNewWins() {
+    for (let k = 0; k < 6; k++) {
+      const w = visibleWins().filter(x => !baseWins.has(x)).pop();
+      if (!w) return true;
+      const x = [...w.querySelectorAll('.x-tool-close')].filter(visible).shift()
+        || [...w.querySelectorAll('button')].find(b => ['fermer', 'annuler'].includes(norm(b.textContent)) && visible(b));
+      if (!x) return false;
+      fire(x, CLICK);
+      if (!await waitFor(() => !visible(w) || !w.isConnected, 3000)) return false;
+      await sleep(300);
+    }
+    return !visibleWins().some(x => !baseWins.has(x));
   }
   // Remet tout à zéro avant l'étudiant suivant : fenêtres fermées, recherche vidée
   async function reset() {
     await closeDlg();
-    if (!await closeDocs()) log('Fenêtre Documents non fermée automatiquement', 'warn');
+    if (!await closeNewWins()) log('Une fenêtre (Documents / étudiant) n\'a pas pu être fermée automatiquement', 'warn');
     const si = searchBox();
     if (si) {
       typeIn(si, '');
@@ -510,6 +519,9 @@
     if (!queue[idx]) { show(); return; }
     if (findDlg()) { say('Valide ou ferme la fenêtre « Ajout document » ouverte, puis relance.'); return; }
     busy = true; stopFlag = false;
+    baseWins = new Set(visibleWins());
+    mainSearch = null;
+    searchBox();
     const total = queue.length;
     let done = 0, dups = 0, skipped = 0;
     logBox.textContent = '';
