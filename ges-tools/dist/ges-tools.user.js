@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.15
+// @version     2.0.16
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -975,27 +975,62 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     ['keydown', 'keypress', 'keyup'].forEach(t =>
       si.dispatchEvent(new KeyboardEvent(t, { bubbles: true, key: 'a', keyCode: 65 })));
   };
+  // Frappe « réelle », lettre par lettre (keyCode renseigné), pour que la liste déroulante s'ouvre
+  const key = (el, type, ch) => {
+    const code = ch.toUpperCase().charCodeAt(0);
+    const ev = new KeyboardEvent(type, { bubbles: true, cancelable: true, key: ch });
+    const kc = type === 'keypress' ? ch.charCodeAt(0) : code;
+    ['keyCode', 'which'].forEach(k => Object.defineProperty(ev, k, { get: () => kc }));
+    Object.defineProperty(ev, 'charCode', { get: () => (type === 'keypress' ? ch.charCodeAt(0) : 0) });
+    el.dispatchEvent(ev);
+  };
+  async function typeReal(si, text) {
+    si.focus();
+    for (const ch of text) {
+      key(si, 'keydown', ch);
+      key(si, 'keypress', ch);
+      si.value += ch;
+      si.dispatchEvent(new Event('input', { bubbles: true }));
+      key(si, 'keyup', ch);
+      await sleep(60);
+    }
+  }
   const hasFam = (item, w) => (' ' + flat(item.text) + ' ').includes(' ' + flat(w.fam) + ' ');
   // Petit bouton-icône posé à côté de la barre de recherche (celui qu'on clique à la main avant de chercher)
-  const searchIconBtn = si => {
-    const box = si.closest('.x-column-layout-ct') || si.closest('.x-column-inner');
-    return box && [...box.querySelectorAll('.x-icon-btn')].find(visible);
+  // Icônes proches du champ, de la plus proche à la plus éloignée
+  const searchIconBtns = si => {
+    const box = si.closest('.x-column-inner') || si.closest('.x-column-layout-ct');
+    if (!box) return [];
+    const r = si.getBoundingClientRect();
+    const d = b => { const q = b.getBoundingClientRect(); return Math.abs(q.left + q.width / 2 - (r.left + r.width / 2)) + Math.abs(q.top - r.top) * 3; };
+    return [...box.querySelectorAll('.x-icon-btn')].filter(visible).sort((a, b) => d(a) - d(b));
   };
+  let goodIcon = null;
+  // Clique l'icône qui vide la recherche (celle qu'on clique à la main) ; la retient une fois trouvée
+  async function clearSearch(si) {
+    if (goodIcon && goodIcon.isConnected && visible(goodIcon)) {
+      fire(goodIcon, CLICK, true);
+      await waitFor(() => !si.value, 1500);
+      if (!si.value) return true;
+    }
+    for (const b of searchIconBtns(si).slice(0, 2)) {
+      fire(b, CLICK, true);
+      if (await waitFor(() => !si.value && !si.readOnly, 1500)) { goodIcon = b; return true; }
+    }
+    return !si.value;
+  }
   async function search(w, ms) {
     const same = () => getItems().filter(i => hasFam(i, w));
     for (let k = 0; k < 3; k++) {
       const si = await waitFor(searchBox, 4000);
       if (!si) throw new Error('champ de recherche introuvable');
-      // comme à la main : d'abord l'icône à côté de la recherche, ENSUITE le nom
-      const b = searchIconBtn(si);
-      if (b) { fire(b, CLICK, true); await sleep(600); }
-      else if (k === 0) log('Icône de recherche introuvable à côté du champ', 'warn');
+      // comme à la main : d'abord l'icône qui vide la recherche, ENSUITE le nom, tapé lettre par lettre
+      if (si.value && !await clearSearch(si)) log('L\'icône n\'a pas vidé la recherche (« ' + si.value + ' »)', 'warn');
+      else if (!si.value && k > 0) await clearSearch(si);
       fire(si, ['mousedown', 'mouseup', 'click'], true);
       await sleep(300);
-      si.focus();
-      typeIn(si, '');
-      await sleep(400);
-      typeIn(si, w.fam);
+      if (si.value) si.value = '';
+      await typeReal(si, w.fam);
       if (await waitFor(() => same().length, k ? 6000 : ms)) return same();
     }
     return null;
@@ -1150,19 +1185,7 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     if (!await closeNewWins()) log('Une fenêtre (Documents / étudiant) n\'a pas pu être fermée automatiquement', 'warn');
     if (!await closeStudentTabs()) log('L\'onglet « Etudiant : … » n\'a pas pu être fermé automatiquement', 'warn');
     mainSearch = null;
-    const si = await waitFor(searchBox, 4000);
-    if (si) {
-      // croix « effacer » à côté de la barre de recherche, puis champ vidé
-      const wrap = si.closest('.x-form-field-wrap') || si.parentElement;
-      const clr = wrap && [...wrap.querySelectorAll('img, div')].find(t => visible(t) && /clear/.test((t.className || '') + ' ' + (t.getAttribute('src') || '')));
-      if (clr) { fire(clr, CLICK); await sleep(300); }
-      typeIn(si, '');
-      si.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', keyCode: 27 }));
-      si.blur();
-      await sleep(300);
-      if (si.value) { si.value = ''; si.dispatchEvent(new Event('change', { bubbles: true })); }
-      if (si.value) log('La recherche étudiant n\'a pas pu être vidée', 'warn');
-    }
+    await waitFor(searchBox, 4000);
     await waitFor(() => !getItems().length, 2000);
     await sleep(400);
   }
