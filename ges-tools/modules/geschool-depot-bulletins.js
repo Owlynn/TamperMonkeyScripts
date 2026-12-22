@@ -246,10 +246,10 @@
     const all = [...document.querySelectorAll('input.x-form-text:not([readonly])')]
       .filter(i => visible(i) && !excl.includes(i))
       .sort((a, b) => b.offsetWidth - a.offsetWidth);
-    // ni dans une fenêtre, ni dans le contenu d'un onglet (filtres de Documents…) ; la plus haute de la page
-    const main = all.filter(i => !i.closest('.x-window') && !i.closest('.x-tab-panel-body'))
-      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || b.offsetWidth - a.offsetWidth);
-    const found = main[0] || null;
+    // La recherche étudiant de l'Accueil est un champ sans étiquette (x-hide-label) ;
+    // jamais un champ de barre d'outils (filtre de Documents) ni d'une fenêtre.
+    const ok = all.filter(i => !i.closest('.x-window') && !i.closest('.x-toolbar'));
+    const found = ok.find(i => i.closest('.x-form-item.x-hide-label')) || ok[0] || null;
     if (found) mainSearch = found;
     return found;
   };
@@ -388,21 +388,21 @@
   // Fenêtres ouvertes par l'outil (fiche étudiant, Documents…) : toutes celles absentes au moment de « Lancer »
   let baseWins = new Set();
   const visibleWins = () => [...document.querySelectorAll('.x-window')].filter(visible);
-  // Onglets (fiche étudiant, Documents…) : ceux ouverts depuis « Lancer », plus tout onglet « Documents »
-  let baseTabs = new Set();
-  const closableTabs = () => [...document.querySelectorAll('.x-tab-strip li')]
-    .filter(li => visible(li) && li.querySelector('.x-tab-strip-close'));
-  const tabsToClose = () => closableTabs().filter(li => !baseTabs.has(li) || /document/.test(norm(li.textContent)));
-  async function closeNewTabs() {
+  // Onglet principal « Etudiant : NOM Prénom » (à côté d'« Accueil ») : on le ferme avec sa croix,
+  // ce qui ramène à l'Accueil et à la barre de recherche étudiant.
+  const studentTabs = () => [...document.querySelectorAll('li')]
+    .filter(li => visible(li) && /^etudiant\s*:/.test(norm(li.textContent)));
+  async function closeStudentTabs() {
     for (let k = 0; k < 8; k++) {
-      const li = tabsToClose().pop();
+      const li = studentTabs().pop();
       if (!li) return true;
-      const x = li.querySelector('.x-tab-strip-close');
-      fire(x, ['mouseover', 'mousedown', 'mouseup', 'click'], true);
+      const x = li.querySelector('.x-tab-strip-close') || [...li.querySelectorAll('a')].find(a => !a.textContent.trim());
+      if (!x) return false;
+      fire(x, CLICK, true);
       if (!await waitFor(() => !li.isConnected || !visible(li), 3000)) return false;
-      await sleep(300);
+      await sleep(400);
     }
-    return !tabsToClose().length;
+    return !studentTabs().length;
   }
   async function closeNewWins() {
     for (let k = 0; k < 6; k++) {
@@ -421,8 +421,9 @@
   async function reset() {
     await closeDlg();
     if (!await closeNewWins()) log('Une fenêtre (Documents / étudiant) n\'a pas pu être fermée automatiquement', 'warn');
-    if (!await closeNewTabs()) log('Un onglet (Documents / étudiant) n\'a pas pu être fermé automatiquement', 'warn');
-    const si = searchBox();
+    if (!await closeStudentTabs()) log('L\'onglet « Etudiant : … » n\'a pas pu être fermé automatiquement', 'warn');
+    mainSearch = null;
+    const si = await waitFor(searchBox, 4000);
     if (si) {
       // croix « effacer » à côté de la barre de recherche, puis champ vidé
       const wrap = si.closest('.x-form-field-wrap') || si.parentElement;
@@ -546,7 +547,6 @@
     if (findDlg()) { say('Valide ou ferme la fenêtre « Ajout document » ouverte, puis relance.'); return; }
     busy = true; stopFlag = false;
     baseWins = new Set(visibleWins());
-    baseTabs = new Set(closableTabs());
     mainSearch = null;
     searchBox();
     const total = queue.length;
