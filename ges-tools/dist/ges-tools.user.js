@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.12
+// @version     2.0.13
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -761,41 +761,6 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   const ECOLES = ['ESGI-TOULOUSE', 'EFAB-TOULOUSE', 'ENGDE TOULOUSE', 'ISA-TOULOUSE',
     'MAESTRIS-BTS-TOULOUSE', 'PPA-SPORT-TOULOUSE', 'PPA-TOULOUSE'];
 
-  // [école, code promotion, classe] : même table que la saisie du suivi
-  const TRI = [
-    ['ESGI-TOULOUSE','BCH_SE1_000_ALT','1ESGI'], ['ESGI-TOULOUSE','BCH_SE1_000_INI','1ESGI'],
-    ['ESGI-TOULOUSE','BCH_SE2_000_ALT','2ESGI'], ['ESGI-TOULOUSE','BCH_SE2_000_INI','2ESGI'],
-    ['ESGI-TOULOUSE','BCH_SE3_000_ALT','3ESGI'], ['ESGI-TOULOUSE','BCH_SE3_000_INI','3ESGI'],
-    ['ESGI-TOULOUSE','MAS_SE1_000_ALT','4ESGI'], ['ESGI-TOULOUSE','MAS_SE1_000_INI','4ESGI'],
-    ['ESGI-TOULOUSE','MAS_SE2_000_ALT','5ESGI'], ['ESGI-TOULOUSE','MAS_SE2_000_INI','5ESGI'],
-    ['EFAB-TOULOUSE','BCH_SE1_000_ALT','1EFAB'], ['EFAB-TOULOUSE','BCH_SE1_000_INI','1EFAB'],
-    ['EFAB-TOULOUSE','BCH_SE2_000_ALT','2EFAB'], ['EFAB-TOULOUSE','BCH_SE2_000_INI','2EFAB'],
-    ['EFAB-TOULOUSE','BCH_SE3_000_ALT','3EFAB'], ['EFAB-TOULOUSE','BCH_SE3_000_INI','3EFAB'],
-    ['EFAB-TOULOUSE','BTS_SE1_000_ALT','1BTS PI'], ['EFAB-TOULOUSE','BTS_SE1_000_INI','1BTS PI'],
-    ['EFAB-TOULOUSE','BTS_SE2_000_ALT','2BTS PI'], ['EFAB-TOULOUSE','BTS_SE2_000_INI','2BTS PI'],
-    ['EFAB-TOULOUSE','MAS_SE1_000_ALT','4EFAB'], ['EFAB-TOULOUSE','MAS_SE1_000_INI','4EFAB'],
-    ['EFAB-TOULOUSE','MAS_SE2_000_ALT','5EFAB'], ['EFAB-TOULOUSE','MAS_SE2_000_INI','5EFAB'],
-    ['ENGDE TOULOUSE','NV6_SE1_000_ALT','1ENGDE DCG'], ['ISA-TOULOUSE','BCH_SE3_000_ALT','3ISA'],
-    ['ISA-TOULOUSE','BCH_SE3_000_INI','3ISA'], ['ISA-TOULOUSE','BTS_SE1_000_ALT','1BTS ISA'],
-    ['ISA-TOULOUSE','BTS_SE1_000_INI','1BTS ISA'], ['ISA-TOULOUSE','BTS_SE2_000_ALT','2BTS ISA'],
-    ['ISA-TOULOUSE','BTS_SE2_000_INI','2BTS ISA'], ['ISA-TOULOUSE','MAS_SE1_000_ALT','4ISA'],
-    ['ISA-TOULOUSE','MAS_SE1_000_INI','4ISA'], ['ISA-TOULOUSE','MAS_SE2_000_ALT','5ISA'],
-    ['ISA-TOULOUSE','MAS_SE2_000_INI','5ISA'], ['MAESTRIS-BTS-TOULOUSE','BTS_SE1_000_ALT','1BTS ERA'],
-    ['MAESTRIS-BTS-TOULOUSE','BTS_SE1_000_INI','1BTS ERA'],
-    ['MAESTRIS-BTS-TOULOUSE','BTS_SE2_000_ALT','2BTS ERA'],
-    ['MAESTRIS-BTS-TOULOUSE','BTS_SE2_000_INI','2BTS ERA'], ['PPA-SPORT-TOULOUSE','BCH_SE1_000_ALT','1PPA SPORT'],
-    ['PPA-SPORT-TOULOUSE','BCH_SE1_000_INI','1PPA SPORT'], ['PPA-SPORT-TOULOUSE','BCH_SE2_000_ALT','2PPA SPORT'],
-    ['PPA-SPORT-TOULOUSE','BCH_SE2_000_INI','2PPA SPORT'], ['PPA-SPORT-TOULOUSE','BCH_SE3_000_ALT','3PPA SPORT'],
-    ['PPA-SPORT-TOULOUSE','BCH_SE3_000_INI','3PPA SPORT'], ['PPA-SPORT-TOULOUSE','MAS_SE1_000_ALT','4PPA SPORT'],
-    ['PPA-SPORT-TOULOUSE','MAS_SE1_000_INI','4PPA SPORT'], ['PPA-SPORT-TOULOUSE','MAS_SE2_000_ALT','5PPA SPORT'],
-    ['PPA-SPORT-TOULOUSE','MAS_SE2_000_INI','5PPA SPORT'], ['PPA-SPORT-TOULOUSE','NV5_SE1_000_ALT','NV5 PPA'],
-    ['PPA-TOULOUSE','BCH_SE1_000_ALT','1PPA'], ['PPA-TOULOUSE','BCH_SE1_000_INI','1PPA'],
-    ['PPA-TOULOUSE','BCH_SE2_000_ALT','2PPA'], ['PPA-TOULOUSE','BCH_SE2_000_INI','2PPA'],
-    ['PPA-TOULOUSE','BCH_SE3_000_ALT','3PPA'], ['PPA-TOULOUSE','BCH_SE3_000_INI','3PPA'],
-    ['PPA-TOULOUSE','MAS_SE1_000_ALT','4PPA'], ['PPA-TOULOUSE','MAS_SE1_000_INI','4PPA'],
-    ['PPA-TOULOUSE','MAS_SE2_000_ALT','5PPA'], ['PPA-TOULOUSE','MAS_SE2_000_INI','5PPA'],
-    ['PPA-TOULOUSE','NV5_SE1_000_ALT','NV5 PPA'], ['PPA-TOULOUSE','NV5_SE2_000_ALT','NV5 PPA'],
-  ];
   const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 
   /* ---------- outils (mêmes que la saisie du suivi) ---------- */
@@ -842,7 +807,6 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   body.innerHTML = '<div class="gx-section"><div class="gx-grid">'
     + '<span>Dossier</span><input type="file" data-r="dir" webkitdirectory multiple>'
     + '<span>École</span><select data-r="ecole">' + ECOLES.map(e => '<option>' + esc(e) + '</option>').join('') + '</select>'
-    + '<span>Promotion</span><select data-r="promo"></select>'
     + '<span>Semestre</span><select data-r="sem">' + [1, 2, 3, 4, 5, 6].map(n => '<option value="' + n + '">Semestre ' + n + '</option>').join('') + '</select>'
     + '<span>Type de document</span><input type="text" data-r="type" placeholder="facultatif">'
     + '<span>Commentaire</span><input type="text" data-r="com" placeholder="facultatif">'
@@ -862,13 +826,6 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   const say = m => { st.textContent = m; };
   const log = (m, k) => GX.logLine(logBox, m, k);
 
-  const fillPromos = () => {
-    const codes = [...new Map(TRI.filter(r => r[0] === $('ecole').value).map(r => [r[1], r[2]])).entries()];
-    $('promo').innerHTML = '<option value="">toutes (essayer chaque promo)</option>'
-      + codes.map(([c, cl]) => '<option value="' + esc(c) + '">' + esc(cl + ' · ' + c) + '</option>').join('');
-  };
-  fillPromos();
-  $('ecole').addEventListener('change', fillPromos);
 
   /* ---------- nom de l'étudiant ---------- */
   const isUpperTok = t => /\p{L}{2}/u.test(t) && t === t.toUpperCase();
@@ -981,10 +938,22 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     throw last;
   }
 
-  const getItems = () => [...document.querySelectorAll('.search-item')].filter(visible).map(el => {
-    const c = [...el.querySelectorAll('td')].map(td => td.textContent.trim());
-    return { el: el, num: (c[0] || '').replace(/\D/g, ''), name: c[1] || '', classe: c[5] || '' };
-  });
+  // Résultats de la recherche étudiant : liste déroulante du champ (aria-owns) ou éléments .search-item
+  const getItems = () => {
+    const si = mainSearch && mainSearch.isConnected ? mainSearch : null;
+    let els = [...document.querySelectorAll('.search-item')].filter(visible);
+    if (!els.length && si) {
+      const l = document.getElementById(si.getAttribute('aria-owns') || '');
+      if (l && visible(l)) els = [...l.querySelectorAll('.search-item, [class*="combo-list-item"], [role="option"]')].filter(visible);
+    }
+    if (!els.length) els = [...document.querySelectorAll('.x-combo-list-item, [role="option"]')].filter(e => visible(e) && !ui.contains(e));
+    return els.map(el => {
+      const c = [...el.querySelectorAll('td')].map(td => td.textContent.trim());
+      const text = el.textContent.replace(/\s+/g, ' ').trim();
+      const m = text.match(/N°\s*(\d+)/);
+      return { el: el, num: m ? m[1] : (c[0] || '').replace(/\D/g, ''), name: c[1] || text, text: text, classe: c[5] || '' };
+    });
+  };
   // Barre de recherche étudiant de la page principale : jamais un champ d'une fenêtre (filtres de Documents…)
   let mainSearch = null;
   const searchBox = () => {
@@ -1006,7 +975,7 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     ['keydown', 'keypress', 'keyup'].forEach(t =>
       si.dispatchEvent(new KeyboardEvent(t, { bubbles: true, key: 'a', keyCode: 65 })));
   };
-  const hasFam = (item, w) => (' ' + flat(item.name) + ' ').includes(' ' + flat(w.fam) + ' ');
+  const hasFam = (item, w) => (' ' + flat(item.text) + ' ').includes(' ' + flat(w.fam) + ' ');
   async function search(w, ms) {
     const si = searchBox();
     if (!si) throw new Error('champ de recherche introuvable');
@@ -1018,47 +987,43 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   }
   // Choisit la bonne fiche parmi les résultats ; refuse plutôt que de risquer la mauvaise.
   function choose(items, w) {
-    const full = [norm(w.fam + ' ' + w.pre), norm(w.pre + ' ' + w.fam)];
-    const exact = w.pre ? items.filter(i => full.includes(norm(i.name))) : [];
+    const full = [flat(w.fam + ' ' + w.pre), flat(w.pre + ' ' + w.fam)];
+    const exact = w.pre ? items.filter(i => full.some(f => (' ' + flat(i.text) + ' ').includes(' ' + f + ' '))) : [];
     if (exact.length === 1) return { it: exact[0], warn: '' };
     if (exact.length > 1) throw new Error(exact.length + ' homonymes exacts, à déposer à la main');
     if (items.length === 1) {
       const first = norm(w.pre).split(' ')[0];
       if (!w.pre) return { it: items[0], warn: ' (prénom non vérifié)' };
-      if (first && norm(items[0].name).includes(first)) return { it: items[0], warn: ' (prénom un peu différent : ' + items[0].name + ')' };
+      if (first && norm(items[0].text).includes(first)) return { it: items[0], warn: ' (prénom un peu différent : ' + items[0].name + ')' };
       throw new Error('seul résultat « ' + items[0].name + ' » : prénom différent, à vérifier à la main');
     }
     throw new Error(items.length + ' étudiants « ' + w.fam + ' » : ' + items.map(i => i.name).join(', '));
   }
 
-  let lastPromo = '';
   async function openStudent(w) {
     clearSession();
-    const ecole = $('ecole').value, chosen = $('promo').value;
-    const codes = chosen ? [chosen] : [...new Set(TRI.filter(r => r[0] === ecole).map(r => r[1]))]
-      .sort((a, b) => (b === lastPromo) - (a === lastPromo));
-    const attempts = chosen ? codes : [null, ...codes];
+    const ecole = $('ecole').value;
     say('Sélection ' + ecole + '...');
     await selectIn(topCombo('Ecole'), ecole, 'Ecole');
-    let m = null;
-    const tried = [];
-    for (const code of attempts) {
-      if (code) { say('Promotion ' + code + '...'); await selectIn(topCombo('Promotion'), code, 'Promotion'); }
-      await selectSemestre($('sem').value);
-      say('Recherche de ' + w.fam + (code ? ' (' + code + ')' : '') + '...');
-      m = await search(w, attempts.length > 1 ? 5000 : 10000);
-      if (m) { if (code) lastPromo = code; break; }
-      tried.push(code || 'promotion actuelle');
+    await selectSemestre($('sem').value);
+    say('Recherche de ' + w.fam + '...');
+    const m = await search(w, 10000);
+    if (!m) {
+      const seen = getItems().map(i => i.text).slice(0, 5);
+      throw new Error('étudiant introuvable dans ' + ecole + (seen.length ? ' (résultats vus : ' + seen.join(' | ') + ')' : ' (aucun résultat affiché)'));
     }
-    if (!m) throw new Error('étudiant introuvable dans ' + ecole + ' (essayé : ' + tried.join(', ') + ')');
     const { it, warn } = choose(m, w);
-    fire(it.el, CLICK);
-    await waitFor(() => !getItems().length, 4000);
+    const who = (w.fam + ' ' + w.pre).trim();
+    // la fiche est ouverte quand l'onglet « Etudiant : NOM … » apparaît (ou la tuile Documents)
+    const opened = () => studentTabs().some(li => flat(li.textContent).includes(flat(w.fam))) || findDocsTile();
+    fire(it.el, CLICK, true);
+    if (!await waitFor(opened, 6000)) {
+      const inner = it.el.querySelector('td, div, span') || it.el;
+      fire(inner, ['mousedown', 'mouseup', 'click', 'dblclick'], true);
+      if (!await waitFor(opened, 6000)) throw new Error('clic sur « ' + it.text.slice(0, 60) + ' » sans effet : fiche non ouverte');
+    }
     await sleep(800);
-    const want = norm(it.name);
-    if (!await waitFor(() => norm(document.body.innerText).includes(want), 8000) && !findDocsTile())
-      throw new Error("fiche de " + it.name + " non ouverte à l'écran");
-    return { name: it.name, warn };
+    return { name: who, warn };
   }
 
   /* ---------- Documents ---------- */
