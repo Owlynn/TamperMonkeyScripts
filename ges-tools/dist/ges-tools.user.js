@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.14
+// @version     2.0.15
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -986,13 +986,12 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     for (let k = 0; k < 3; k++) {
       const si = await waitFor(searchBox, 4000);
       if (!si) throw new Error('champ de recherche introuvable');
-      if (k > 0) {
-        // comme à la main : bouton à côté de la recherche, puis clic dans le champ
-        const b = searchIconBtn(si);
-        if (b) { fire(b, CLICK, true); await sleep(600); }
-        fire(si, ['mousedown', 'mouseup', 'click'], true);
-        await sleep(300);
-      }
+      // comme à la main : d'abord l'icône à côté de la recherche, ENSUITE le nom
+      const b = searchIconBtn(si);
+      if (b) { fire(b, CLICK, true); await sleep(600); }
+      else if (k === 0) log('Icône de recherche introuvable à côté du champ', 'warn');
+      fire(si, ['mousedown', 'mouseup', 'click'], true);
+      await sleep(300);
       si.focus();
       typeIn(si, '');
       await sleep(400);
