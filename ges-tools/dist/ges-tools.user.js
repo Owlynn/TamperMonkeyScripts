@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        GES Tools
 // @namespace   jay.ges-tools
-// @version     2.0.11
+// @version     2.0.12
 // @description Tous les outils Geschool, GESPlanning, SharePoint et Outlook de Jay, dans un seul script, filtrés selon la page
 // @match       https://geschool.reseau-ges.fr/application*
 // @match       https://planning.reseau-ges.fr/*
@@ -16,7 +16,7 @@
 // @run-at      document-start
 // @grant       none
 // ==/UserScript==
-// Fichier généré par build.js le 2026-12-21 : modifier les fichiers de modules/ et core/, pas celui-ci.
+// Fichier généré par build.js le 2026-12-22 : modifier les fichiers de modules/ et core/, pas celui-ci.
 (function () {
 'use strict';
 const GX_CSS = "/* Design commun de tous les modules GES Tools.\n   Tout vit dans un Shadow DOM : la page ne déteint pas sur ces styles, et ces styles ne touchent pas la page. */\n:host {\n  all: initial;\n  --gx-accent: #6b4fbb;\n  --gx-accent-dark: #563d9e;\n  --gx-accent-soft: #f1edfb;\n  --gx-ink: #1f1d2b;\n  --gx-muted: #6e6a7c;\n  --gx-line: #e6e2ef;\n  --gx-bg: #ffffff;\n  --gx-bg-soft: #f8f7fb;\n  --gx-ok: #1a7f37;\n  --gx-warn: #b26b00;\n  --gx-err: #c0392b;\n  --gx-radius: 12px;\n  --gx-font: system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif;\n  --gx-mono: ui-monospace, \"Cascadia Mono\", Consolas, monospace;\n}\n* { box-sizing: border-box; }\n\n/* ---------- Bouton flottant + menu ---------- */\n.gx-fab {\n  position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;\n  width: 46px; height: 46px; border-radius: 50%; border: 0; cursor: pointer;\n  background: var(--gx-accent); color: #fff; font: 700 12px/1 var(--gx-font); letter-spacing: .03em;\n  box-shadow: 0 4px 14px rgba(40, 20, 90, .35); transition: transform .15s, background .15s;\n}\n.gx-fab:hover { background: var(--gx-accent-dark); transform: scale(1.05); }\n.gx-fab .gx-badge {\n  position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px; padding: 0 5px;\n  border-radius: 9px; background: #fff; color: var(--gx-accent); font: 700 11px/18px var(--gx-font);\n  box-shadow: 0 1px 4px rgba(0,0,0,.25);\n}\n.gx-menu {\n  position: fixed; right: 16px; bottom: 72px; z-index: 2147483647; width: 300px; max-height: 70vh; overflow: auto;\n  background: var(--gx-bg); color: var(--gx-ink); font: 13px/1.4 var(--gx-font);\n  border: 1px solid var(--gx-line); border-radius: var(--gx-radius); box-shadow: 0 10px 30px rgba(30, 20, 60, .22);\n  padding: 6px;\n}\n.gx-menu[hidden] { display: none; }\n.gx-menu-title { padding: 8px 10px 4px; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--gx-muted); }\n.gx-item {\n  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;\n  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;\n}\n.gx-item:hover { background: var(--gx-accent-soft); }\n.gx-item .gx-dot { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--gx-line); }\n.gx-item.is-open .gx-dot { background: var(--gx-ok); }\n.gx-item b { display: block; font-weight: 600; }\n.gx-item small { display: block; color: var(--gx-muted); font-size: 12px; }\n\n/* ---------- Zone des fenêtres ---------- */\n.gx-dock {\n  position: fixed; right: 16px; bottom: 72px; z-index: 2147483646; max-width: calc(100vw - 32px);\n  display: flex; flex-direction: row-reverse; flex-wrap: wrap-reverse; align-items: flex-end; gap: 12px;\n  pointer-events: none;\n}\n.gx-overlay {\n  position: fixed; inset: 0; z-index: 2147483646; display: flex; justify-content: center; align-items: flex-start;\n  padding-top: 4vh; pointer-events: none;\n}\n.gx-overlay[hidden] { display: none; }\n\n/* ---------- Fenêtre ---------- */\n.gx-panel {\n  pointer-events: auto; width: 400px; max-height: calc(100vh - 100px); display: flex; flex-direction: column;\n  background: var(--gx-bg); color: var(--gx-ink); font: 13px/1.45 var(--gx-font);\n  border: 1px solid var(--gx-line); border-radius: var(--gx-radius); box-shadow: 0 10px 30px rgba(30, 20, 60, .22);\n  overflow: hidden;\n}\n.gx-panel[hidden] { display: none; }\n.gx-panel.is-wide { width: min(1100px, 96vw); max-height: 92vh; }\n.gx-head {\n  flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px;\n  background: var(--gx-accent); color: #fff;\n}\n.gx-head .gx-group { font-size: 11px; font-weight: 600; opacity: .75; text-transform: uppercase; letter-spacing: .05em; }\n.gx-head .gx-title { flex: 1; font-weight: 700; font-size: 13.5px; }\n.gx-icon {\n  width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: #fff;\n  font: 600 15px/24px var(--gx-font); cursor: pointer; text-align: center; padding: 0;\n}\n.gx-icon:hover { background: rgba(255,255,255,.18); }\n.gx-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }\n.gx-panel.is-min .gx-body { display: none; }\n\n/* ---------- Blocs ---------- */\n.gx-section { padding: 10px 12px; border-bottom: 1px solid var(--gx-line); display: grid; gap: 8px; }\n.gx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }\n.gx-field { display: grid; gap: 3px; font-size: 12px; color: var(--gx-muted); font-weight: 600; }\n.gx-field > * { font-weight: 400; }\n.gx-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }\n.gx-hint { color: var(--gx-muted); font-size: 12px; }\n.gx-grow { flex: 1; min-width: 0; }\n.gx-pad { padding: 0 12px; overflow: auto; }\n.gx-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\ninput[type=\"text\"], input[type=\"number\"], input[type=\"date\"], input:not([type]), select, textarea {\n  font: 13px var(--gx-font); color: var(--gx-ink); background: #fff;\n  border: 1px solid #cfcadb; border-radius: 7px; padding: 5px 8px; outline: none; max-width: 100%;\n}\ninput:focus, select:focus, textarea:focus { border-color: var(--gx-accent); box-shadow: 0 0 0 3px var(--gx-accent-soft); }\ntextarea { width: 100%; resize: vertical; }\ntextarea.gx-code, input.gx-code { font: 12px var(--gx-mono); }\ninput.gx-full { width: 100%; }\ninput[type=\"checkbox\"] { accent-color: var(--gx-accent); width: 15px; height: 15px; margin: 0; vertical-align: -2px; }\ninput[type=\"file\"] { font: 12px var(--gx-font); }\nlabel { cursor: pointer; }\n.gx-check { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--gx-ink); }\n.gx-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }\ndetails summary { cursor: pointer; font-weight: 600; color: var(--gx-accent); }\n\n/* ---------- État + journal ---------- */\n.gx-status {\n  padding: 8px 12px; background: var(--gx-accent-soft); border-left: 3px solid var(--gx-accent);\n  font-weight: 600; font-size: 12.5px; white-space: pre-wrap; user-select: text; max-height: 120px; overflow: auto;\n}\n.gx-status:empty { display: none; }\n.gx-log {\n  height: 180px; overflow: auto; padding: 8px 12px; background: var(--gx-bg-soft); margin: 0;\n  font: 11.5px/1.5 var(--gx-mono); color: #3a3648; white-space: pre-wrap; user-select: text;\n}\n.gx-log.is-short { height: auto; max-height: 150px; }\n.gx-log.is-short:empty { display: none; }\n.gx-log .is-err, .gx-err { color: var(--gx-err); }\n.gx-log .is-warn, .gx-warn { color: var(--gx-warn); }\n.gx-ok { color: var(--gx-ok); }\n\n/* ---------- Boutons ---------- */\n.gx-actions { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--gx-line); background: #fff; }\n.gx-btn {\n  padding: 6px 11px; border-radius: 7px; border: 1px solid #cfcadb; background: #fff; color: var(--gx-ink);\n  font: 600 12.5px var(--gx-font); cursor: pointer; transition: background .12s, border-color .12s;\n}\n.gx-btn:hover { background: var(--gx-bg-soft); border-color: #b9b2cc; }\n.gx-btn:disabled { opacity: .5; cursor: default; }\n.gx-btn.is-primary { background: var(--gx-accent); border-color: var(--gx-accent); color: #fff; }\n.gx-btn.is-primary:hover { background: var(--gx-accent-dark); }\n.gx-btn.is-success { background: var(--gx-ok); border-color: var(--gx-ok); color: #fff; }\n.gx-btn.is-ghost { border-color: transparent; color: var(--gx-muted); padding: 6px 6px; }\n.gx-spacer { flex: 1; }\n\n/* ---------- Tableaux ---------- */\n.gx-table { border-collapse: collapse; width: 100%; font-size: 12px; }\n.gx-table th { position: sticky; top: 0; background: var(--gx-bg-soft); text-align: left; font-weight: 600; color: var(--gx-muted); }\n.gx-table th, .gx-table td { padding: 5px 7px; border-bottom: 1px solid var(--gx-line); vertical-align: top; }\n.gx-table tr.is-err td { color: var(--gx-err); }\n.gx-table tr.is-done td { color: var(--gx-ok); }\n.gx-table .gx-sub { color: var(--gx-muted); }\n\n/* ---------- Notification ---------- */\n.gx-toast {\n  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 2147483647;\n  max-width: 480px; padding: 9px 14px; border-radius: 9px; background: var(--gx-ink); color: #fff;\n  font: 13px/1.4 var(--gx-font); box-shadow: 0 6px 20px rgba(0,0,0,.3);\n}\n.gx-toast.is-err { background: var(--gx-err); }\n";
@@ -993,10 +993,10 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     const all = [...document.querySelectorAll('input.x-form-text:not([readonly])')]
       .filter(i => visible(i) && !excl.includes(i))
       .sort((a, b) => b.offsetWidth - a.offsetWidth);
-    // ni dans une fenêtre, ni dans le contenu d'un onglet (filtres de Documents…) ; la plus haute de la page
-    const main = all.filter(i => !i.closest('.x-window') && !i.closest('.x-tab-panel-body'))
-      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || b.offsetWidth - a.offsetWidth);
-    const found = main[0] || null;
+    // La recherche étudiant de l'Accueil est un champ sans étiquette (x-hide-label) ;
+    // jamais un champ de barre d'outils (filtre de Documents) ni d'une fenêtre.
+    const ok = all.filter(i => !i.closest('.x-window') && !i.closest('.x-toolbar'));
+    const found = ok.find(i => i.closest('.x-form-item.x-hide-label')) || ok[0] || null;
     if (found) mainSearch = found;
     return found;
   };
@@ -1135,21 +1135,21 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   // Fenêtres ouvertes par l'outil (fiche étudiant, Documents…) : toutes celles absentes au moment de « Lancer »
   let baseWins = new Set();
   const visibleWins = () => [...document.querySelectorAll('.x-window')].filter(visible);
-  // Onglets (fiche étudiant, Documents…) : ceux ouverts depuis « Lancer », plus tout onglet « Documents »
-  let baseTabs = new Set();
-  const closableTabs = () => [...document.querySelectorAll('.x-tab-strip li')]
-    .filter(li => visible(li) && li.querySelector('.x-tab-strip-close'));
-  const tabsToClose = () => closableTabs().filter(li => !baseTabs.has(li) || /document/.test(norm(li.textContent)));
-  async function closeNewTabs() {
+  // Onglet principal « Etudiant : NOM Prénom » (à côté d'« Accueil ») : on le ferme avec sa croix,
+  // ce qui ramène à l'Accueil et à la barre de recherche étudiant.
+  const studentTabs = () => [...document.querySelectorAll('li')]
+    .filter(li => visible(li) && /^etudiant\s*:/.test(norm(li.textContent)));
+  async function closeStudentTabs() {
     for (let k = 0; k < 8; k++) {
-      const li = tabsToClose().pop();
+      const li = studentTabs().pop();
       if (!li) return true;
-      const x = li.querySelector('.x-tab-strip-close');
-      fire(x, ['mouseover', 'mousedown', 'mouseup', 'click'], true);
+      const x = li.querySelector('.x-tab-strip-close') || [...li.querySelectorAll('a')].find(a => !a.textContent.trim());
+      if (!x) return false;
+      fire(x, CLICK, true);
       if (!await waitFor(() => !li.isConnected || !visible(li), 3000)) return false;
-      await sleep(300);
+      await sleep(400);
     }
-    return !tabsToClose().length;
+    return !studentTabs().length;
   }
   async function closeNewWins() {
     for (let k = 0; k < 6; k++) {
@@ -1168,8 +1168,9 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
   async function reset() {
     await closeDlg();
     if (!await closeNewWins()) log('Une fenêtre (Documents / étudiant) n\'a pas pu être fermée automatiquement', 'warn');
-    if (!await closeNewTabs()) log('Un onglet (Documents / étudiant) n\'a pas pu être fermé automatiquement', 'warn');
-    const si = searchBox();
+    if (!await closeStudentTabs()) log('L\'onglet « Etudiant : … » n\'a pas pu être fermé automatiquement', 'warn');
+    mainSearch = null;
+    const si = await waitFor(searchBox, 4000);
     if (si) {
       // croix « effacer » à côté de la barre de recherche, puis champ vidé
       const wrap = si.closest('.x-form-field-wrap') || si.parentElement;
@@ -1293,7 +1294,6 @@ GXCore.define({"id":"geschool-depot-bulletins","name":"Dépôt des bulletins","g
     if (findDlg()) { say('Valide ou ferme la fenêtre « Ajout document » ouverte, puis relance.'); return; }
     busy = true; stopFlag = false;
     baseWins = new Set(visibleWins());
-    baseTabs = new Set(closableTabs());
     mainSearch = null;
     searchBox();
     const total = queue.length;
