@@ -229,14 +229,30 @@
       si.dispatchEvent(new KeyboardEvent(t, { bubbles: true, key: 'a', keyCode: 65 })));
   };
   const hasFam = (item, w) => (' ' + flat(item.text) + ' ').includes(' ' + flat(w.fam) + ' ');
+  // Petit bouton-icône posé à côté de la barre de recherche (celui qu'on clique à la main avant de chercher)
+  const searchIconBtn = si => {
+    const box = si.closest('.x-column-layout-ct') || si.closest('.x-column-inner');
+    return box && [...box.querySelectorAll('.x-icon-btn')].find(visible);
+  };
   async function search(w, ms) {
-    const si = searchBox();
-    if (!si) throw new Error('champ de recherche introuvable');
-    typeIn(si, '');
-    await sleep(300);
-    typeIn(si, w.fam);
     const same = () => getItems().filter(i => hasFam(i, w));
-    return (await waitFor(() => same().length, ms)) ? same() : null;
+    for (let k = 0; k < 3; k++) {
+      const si = await waitFor(searchBox, 4000);
+      if (!si) throw new Error('champ de recherche introuvable');
+      if (k > 0) {
+        // comme à la main : bouton à côté de la recherche, puis clic dans le champ
+        const b = searchIconBtn(si);
+        if (b) { fire(b, CLICK, true); await sleep(600); }
+        fire(si, ['mousedown', 'mouseup', 'click'], true);
+        await sleep(300);
+      }
+      si.focus();
+      typeIn(si, '');
+      await sleep(400);
+      typeIn(si, w.fam);
+      if (await waitFor(() => same().length, k ? 6000 : ms)) return same();
+    }
+    return null;
   }
   // Choisit la bonne fiche parmi les résultats ; refuse plutôt que de risquer la mauvaise.
   function choose(items, w) {
